@@ -1,0 +1,6 @@
+services:
+  - type: web
+    name: filtr-zhalob
+    runtime: static
+    buildCommand: echo Static site ready
+    staticPublishPath: ./public
