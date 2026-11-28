@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net 'sha256-uTeseKi9yFWoLsxOFQ6ZsX2Eb8rYTPz4fzxtoYAjEeU='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net 'sha256-oSObfJ2FdFZKaOCzWNcaEKeSE1+ic7mMfwuW9f5ekGg=' 'sha256-qhluY2IKBmIw2Fp2K7qAaInfn1QgZpFmI5r43F+WSOE=' 'sha256-PAw/ocFj9nXVVLAexp8Av/v+G01/9Qe4ujBPYwtVUdA=' 'sha256-oVIQuRVzfjLX2wd7GhzWRq5Gu8Yem7r2oqMBrHrvC4E=' 'sha256-OPYOXmCuwxLknDlCN0cYUJVeQOb9B7rREuCg5h4s6Sk=' 'sha256-FRqZ1nRnzHfiRiQKVEYqXwqV0bgER2RjV3Io4dHzlvQ=' 'sha256-VJWqN5SHUJI62HBAAB6fQDdl7beAM9lRSHNMzuT9xR0='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; form-action 'none'; base-uri 'none'">
 <!-- STARTUP-MONITOR -->
 <script id="startup-monitor">/* Inlined in index.html with a CSP hash: the monitor survives a failed JS download.
    Regenerate the inline copy/hash with tools/prepare-startup.js after editing. */
 (function (root) {
   var BUILD = '20261119-v3-syncope-breast1', fatal = false, ready = false, slow = false, message = '', timer;
-  var doc = root.document, shellReady = false, extraLoads = {};
+  var doc = root.document, shellReady = false, extraLoads = {}, downloads = [], nextScript = 0, started = false;
   function shell() {
     if (shellReady || !doc.getElementById('src')) return;
     shellReady = true;
@@ -30,7 +30,7 @@
     var box = doc.getElementById('startup-notice'), text = doc.getElementById('startup-message'), retry = doc.getElementById('startup-retry');
     if (box) { box.hidden = ready; box.setAttribute('role', fatal ? 'alert' : 'status'); }
     if (text) text.textContent = message || 'Можно вставить анкету. Разбор станет доступен после загрузки приложения.';
-    if (retry) retry.hidden = ready || !fatal && !slow;
+    if (retry) { retry.hidden = ready || !fatal && !slow; retry.textContent = started && !fatal ? 'Повторить загрузку' : 'Перезагрузить страницу'; }
     controls(!ready);
   }
   function fail(reason) {
@@ -53,16 +53,92 @@
   root.addEventListener('unhandledrejection', function () { fail('Не удалось завершить запуск приложения. Перезагрузите страницу.'); });
   doc.addEventListener('click', function (event) {
     if (event.target && event.target.id === 'startup-retry') {
+      if (started && !fatal) { retryDownloads(); return; }
       var source = doc.getElementById('src');
       if (source && source.value && !root.confirm('После перезагрузки текст анкеты будет очищен. Скопируйте его перед продолжением. Перезагрузить страницу?')) return;
       root.location.replace(root.location.pathname + '?reload=' + new Date().getTime());
     }
   });
-  doc.addEventListener('DOMContentLoaded', shell);
+  doc.addEventListener('DOMContentLoaded', function () { shell(); startDownloads(); });
   timer = root.setTimeout(function () {
     if (ready || fatal) return;
-    slow = true; message = 'Загрузка приложения занимает слишком много времени. Проверьте соединение и разрешение JavaScript для сайта. Можно перезагрузить страницу; если файлы загрузятся, приложение включится автоматически.'; paint();
+    slow = true; message = 'Загрузка задерживается. Введённая анкета остаётся в этой вкладке. Можно повторить загрузку недоступных компонентов.'; paint();
   }, 20000);
+  function showProgress() {
+    if (ready || fatal) return;
+    var loaded = downloads.filter(function (item) { return item.text !== null || item.executed; }).length;
+    var pending = downloads.filter(function (item) { return item.text === null && !item.executed; });
+    message = 'Загружено ' + loaded + ' из ' + downloads.length + ' компонентов.';
+    if (pending.length) message += ' Ожидаются: ' + pending.map(function (item) { return item.label; }).join(', ') + '.';
+    if (slow) message += ' Анкета сохранена в открытой вкладке. Можно повторить загрузку.';
+    paint();
+  }
+  function executeAvailable() {
+    while (!fatal && nextScript < downloads.length && downloads[nextScript].text !== null) {
+      var item = downloads[nextScript], script = doc.createElement('script');
+      script.setAttribute('data-app-script', '');
+      // Exact downloaded bytes are authorised by their build-time CSP hashes.
+      script.textContent = item.text;
+      doc.head.appendChild(script);
+      item.executed = true;
+      item.text = null;
+      nextScript++;
+    }
+  }
+  function download(item) {
+    if (item.loading || item.executed || item.text !== null || fatal) return;
+    item.loading = true;
+    item.attempts++;
+    var controller = new AbortController();
+    var timeout = root.setTimeout(function () { controller.abort(); }, 15000);
+    fetch(item.file, {integrity: item.integrity, signal: controller.signal, credentials: 'omit', cache: 'default'})
+      .then(function (response) {
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+        return response.text();
+      })
+      .then(function (text) {
+        root.clearTimeout(timeout);
+        item.loading = false;
+        item.text = text;
+        executeAvailable();
+        showProgress();
+      }, function () {
+        root.clearTimeout(timeout);
+        item.loading = false;
+        slow = true;
+        showProgress();
+        if (item.attempts < 3) {
+          item.retryTimer = root.setTimeout(function () { item.retryTimer = null; download(item); }, item.attempts * 1500);
+        }
+      });
+  }
+  function retryDownloads() {
+    downloads.forEach(function (item) {
+      if (item.loading || item.executed || item.text !== null) return;
+      root.clearTimeout(item.retryTimer);
+      item.retryTimer = null;
+      item.attempts = 0;
+      download(item);
+    });
+  }
+  function startDownloads() {
+    var manifest = doc.getElementById('startup-assets');
+    if (!manifest || started) return;
+    started = true;
+    if (!root.fetch || !root.AbortController || !root.Promise) {
+      fail('Для загрузки приложения обновите браузер. Введённую анкету можно скопировать.');
+      return;
+    }
+    try {
+      downloads = JSON.parse(manifest.textContent).map(function (item) {
+        return {file: item.file, integrity: item.integrity, label: item.label,
+          text: null, loading: false, executed: false, attempts: 0, retryTimer: null};
+      });
+    } catch (error) { fail('Не удалось прочитать список компонентов. Перезагрузите страницу.'); return; }
+    showProgress();
+    downloads.forEach(download);
+  }
+  root.addEventListener('online', function () { if (started && !ready && !fatal) retryDownloads(); });
   root.ComplaintBoot = {
     build: BUILD,
     load: function (name) {
@@ -482,13 +558,6 @@ header{padding-block:18px;border-bottom:1px solid var(--line);gap:12px}.h1row{ga
 
 .version-badge{display:inline-block;font:600 12px/1.2 var(--sans);border:1px solid var(--edge);padding:4px 7px;border-radius:3px;vertical-align:middle;margin-left:6px}.v2-compare{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;padding:12px 0;border-bottom:1px solid var(--line);font-size:13px}.v2-compare p{flex-basis:100%;margin:0}.v2-compare p:empty{display:none}.language-record{padding:14px 16px;border:1px solid var(--line);background:var(--surface);border-radius:4px;margin:10px 0}.language-heading{display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;font-size:14px}.language-heading span{font-size:12px;color:var(--muted)}.language-record blockquote{margin:10px 0;padding:4px 12px;border-left:2px solid var(--edge);font-size:14px;white-space:pre-wrap}.language-facts{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12px;color:var(--muted)}.language-record p{font-size:13px;margin:10px 0 0}.language-record details{margin-top:12px;font-size:12px}.language-uncertainty{color:var(--dec)}#comparison-result[data-equal="true"]{color:var(--keep)}#comparison-result[data-equal="false"]{color:var(--dec)}
 </style>
-<link rel="preload" as="script" href="assets/theme.aa196e63620a0662.js" integrity="sha256-qhluY2IKBmIw2Fp2K7qAaInfn1QgZpFmI5r43F+WSOE=">
-<link rel="preload" as="script" href="assets/lexicon.3c0c3fa1c163f675.js" integrity="sha256-PAw/ocFj9nXVVLAexp8Av/v+G01/9Qe4ujBPYwtVUdA=">
-<link rel="preload" as="script" href="assets/clinical.a15210b915737e32.js" integrity="sha256-oVIQuRVzfjLX2wd7GhzWRq5Gu8Yem7r2oqMBrHrvC4E=">
-<link rel="preload" as="script" href="assets/icd.38f60e5e60aec312.js" integrity="sha256-OPYOXmCuwxLknDlCN0cYUJVeQOb9B7rREuCg5h4s6Sk=">
-<link rel="preload" as="script" href="assets/knowledge.151a99d67467cc77.js" integrity="sha256-FRqZ1nRnzHfiRiQKVEYqXwqV0bgER2RjV3Io4dHzlvQ=">
-<link rel="preload" as="script" href="assets/analyzer.5495aa3794875092.js" integrity="sha256-VJWqN5SHUJI62HBAAB6fQDdl7beAM9lRSHNMzuT9xR0=">
-<script defer data-app-script src="assets/theme.aa196e63620a0662.js" integrity="sha256-qhluY2IKBmIw2Fp2K7qAaInfn1QgZpFmI5r43F+WSOE="></script>
 </head>
 <body>
 <a class="skip" href="#src">Перейти к анкете</a>
@@ -591,10 +660,6 @@ header{padding-block:18px;border-bottom:1px solid var(--line);gap:12px}.h1row{ga
 
 
 
-<script defer data-app-script src="assets/lexicon.3c0c3fa1c163f675.js" integrity="sha256-PAw/ocFj9nXVVLAexp8Av/v+G01/9Qe4ujBPYwtVUdA="></script>
-<script defer data-app-script src="assets/clinical.a15210b915737e32.js" integrity="sha256-oVIQuRVzfjLX2wd7GhzWRq5Gu8Yem7r2oqMBrHrvC4E="></script>
-<script defer data-app-script src="assets/icd.38f60e5e60aec312.js" integrity="sha256-OPYOXmCuwxLknDlCN0cYUJVeQOb9B7rREuCg5h4s6Sk="></script>
-<script defer data-app-script src="assets/knowledge.151a99d67467cc77.js" integrity="sha256-FRqZ1nRnzHfiRiQKVEYqXwqV0bgER2RjV3Io4dHzlvQ="></script>
-<script defer data-app-script src="assets/analyzer.5495aa3794875092.js" integrity="sha256-VJWqN5SHUJI62HBAAB6fQDdl7beAM9lRSHNMzuT9xR0="></script>
+<script type="application/json" id="startup-assets">[{"file":"assets/theme.aa196e63620a0662.js","integrity":"sha256-qhluY2IKBmIw2Fp2K7qAaInfn1QgZpFmI5r43F+WSOE=","label":"оформление"},{"file":"assets/lexicon.3c0c3fa1c163f675.js","integrity":"sha256-PAw/ocFj9nXVVLAexp8Av/v+G01/9Qe4ujBPYwtVUdA=","label":"словари"},{"file":"assets/clinical.a15210b915737e32.js","integrity":"sha256-oVIQuRVzfjLX2wd7GhzWRq5Gu8Yem7r2oqMBrHrvC4E=","label":"клинические правила"},{"file":"assets/icd.38f60e5e60aec312.js","integrity":"sha256-OPYOXmCuwxLknDlCN0cYUJVeQOb9B7rREuCg5h4s6Sk=","label":"справочник диагнозов"},{"file":"assets/knowledge.151a99d67467cc77.js","integrity":"sha256-FRqZ1nRnzHfiRiQKVEYqXwqV0bgER2RjV3Io4dHzlvQ=","label":"база признаков"},{"file":"assets/analyzer.5495aa3794875092.js","integrity":"sha256-VJWqN5SHUJI62HBAAB6fQDdl7beAM9lRSHNMzuT9xR0=","label":"разборщик"}]</script>
 </body>
 </html>
