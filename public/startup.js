@@ -1,7 +1,7 @@
 /* Inlined in index.html with a CSP hash: the monitor survives a failed JS download.
    Regenerate the inline copy/hash with tools/prepare-startup.js after editing. */
 (function (root) {
-  var BUILD = '20261119-v3-syncope-breast1', fatal = false, ready = false, slow = false, message = '', timer;
+  var BUILD = '20261208-v3-userfeedback1', fatal = false, ready = false, slow = false, message = '', timer;
   var doc = root.document, shellReady = false, extraLoads = {}, downloads = [], nextScript = 0, started = false;
   function shell() {
     if (shellReady || !doc.getElementById('src')) return;

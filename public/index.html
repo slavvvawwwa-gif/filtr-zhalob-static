@@ -1,14 +1,14 @@
 <!doctype html>
-<html lang="ru" data-app-build="20261119-v3-syncope-breast1" data-app-state="loading" data-asset-cache="1" data-extra-legacy="assets/legacy.d85bba2de53acb0f.js" data-extra-legacy-integrity="sha256-2Fu6LeU6yw99gkQ9POs5fhrBha6PJ4QzrYg/VnCzjsE=" data-extra-sample="assets/sample.706d44d608c06bcc.js" data-extra-sample-integrity="sha256-cG1E1gjAa8xrIxDU2CNcNTxZH4TkTu4Crcs39e5O6cI=">
+<html lang="ru" data-app-build="20261208-v3-userfeedback1" data-app-state="loading" data-asset-cache="1" data-extra-legacy="assets/legacy.d85bba2de53acb0f.js" data-extra-legacy-integrity="sha256-2Fu6LeU6yw99gkQ9POs5fhrBha6PJ4QzrYg/VnCzjsE=" data-extra-sample="assets/sample.706d44d608c06bcc.js" data-extra-sample-integrity="sha256-cG1E1gjAa8xrIxDU2CNcNTxZH4TkTu4Crcs39e5O6cI=">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net 'sha256-oSObfJ2FdFZKaOCzWNcaEKeSE1+ic7mMfwuW9f5ekGg=' 'sha256-qhluY2IKBmIw2Fp2K7qAaInfn1QgZpFmI5r43F+WSOE=' 'sha256-PAw/ocFj9nXVVLAexp8Av/v+G01/9Qe4ujBPYwtVUdA=' 'sha256-oVIQuRVzfjLX2wd7GhzWRq5Gu8Yem7r2oqMBrHrvC4E=' 'sha256-OPYOXmCuwxLknDlCN0cYUJVeQOb9B7rREuCg5h4s6Sk=' 'sha256-FRqZ1nRnzHfiRiQKVEYqXwqV0bgER2RjV3Io4dHzlvQ=' 'sha256-VJWqN5SHUJI62HBAAB6fQDdl7beAM9lRSHNMzuT9xR0='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net 'sha256-BpjkDCd+1idU5KRpfknXE+E5Jla50NreGCzMeOiu00c=' 'sha256-qhluY2IKBmIw2Fp2K7qAaInfn1QgZpFmI5r43F+WSOE=' 'sha256-PAw/ocFj9nXVVLAexp8Av/v+G01/9Qe4ujBPYwtVUdA=' 'sha256-ZB/AXnOah0AAfVvJgtOtWyegGfaXGC759P1MRBJGb7M=' 'sha256-OPYOXmCuwxLknDlCN0cYUJVeQOb9B7rREuCg5h4s6Sk=' 'sha256-FRqZ1nRnzHfiRiQKVEYqXwqV0bgER2RjV3Io4dHzlvQ=' 'sha256-Mgcj+B3lMDq6rXCrtGlhdMJ6aRTb1nUIsZL5OxxaxTk='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; form-action 'none'; base-uri 'none'">
 <!-- STARTUP-MONITOR -->
 <script id="startup-monitor">/* Inlined in index.html with a CSP hash: the monitor survives a failed JS download.
    Regenerate the inline copy/hash with tools/prepare-startup.js after editing. */
 (function (root) {
-  var BUILD = '20261119-v3-syncope-breast1', fatal = false, ready = false, slow = false, message = '', timer;
+  var BUILD = '20261208-v3-userfeedback1', fatal = false, ready = false, slow = false, message = '', timer;
   var doc = root.document, shellReady = false, extraLoads = {}, downloads = [], nextScript = 0, started = false;
   function shell() {
     if (shellReady || !doc.getElementById('src')) return;
@@ -568,6 +568,7 @@ header{padding-block:18px;border-bottom:1px solid var(--line);gap:12px}.h1row{ga
       <div class="h1row"><h1>Фильтр жалоб <span class="version-badge">v3</span></h1><nav class="hlinks" aria-label="Справка и оформление">
         <a class="btn sm" href="scheme.html" target="_blank" rel="noopener" title="Блок-схема пяти этапов фильтрации с примерами">Схема алгоритма</a>
         <a class="btn sm" href="logic.html" target="_blank" rel="noopener" title="Справка: как работает разборщик и почему">Как работает разборщик</a>
+      <a class="btn sm" href="https://filtr-zhalob-static.onrender.com/" target="_blank" rel="noopener noreferrer" title="Открыть резервный адрес разборщика">Зеркало на Render</a>
       <a class="btn sm" href="https://filtr-zhalob-v2.surge.sh/" target="_blank" rel="noopener">Открыть v2</a><button type="button" class="theme-toggle" id="theme-toggle" aria-pressed="false">Светлая тема</button></nav></div>
       
     </div>
@@ -629,7 +630,7 @@ header{padding-block:18px;border-bottom:1px solid var(--line);gap:12px}.h1row{ga
     <div class="lead">Решение о выборе направлений из предоставленного перечня принимает ведущий врач.</div>
     <div>Уточняющие вопросы задаются только тогда, когда без них невозможно принять решение на текущем этапе.</div>
     <div>Цель алгоритма — не поставить диагноз, а определить, какие проблемы нельзя закрыть без дальнейшей оценки. База правил и перечень исследований — черновик для экспертной проверки.</div>
-    <div class="ver">Версия v3: 19.11.2026 · Расписание болезней: ред. от 24.03.2026</div>
+    <div class="ver">Версия v3: 08.12.2026 · Расписание болезней: ред. от 24.03.2026</div>
   </footer>
 </div>
 
@@ -660,6 +661,6 @@ header{padding-block:18px;border-bottom:1px solid var(--line);gap:12px}.h1row{ga
 
 
 
-<script type="application/json" id="startup-assets">[{"file":"assets/theme.aa196e63620a0662.js","integrity":"sha256-qhluY2IKBmIw2Fp2K7qAaInfn1QgZpFmI5r43F+WSOE=","label":"оформление"},{"file":"assets/lexicon.3c0c3fa1c163f675.js","integrity":"sha256-PAw/ocFj9nXVVLAexp8Av/v+G01/9Qe4ujBPYwtVUdA=","label":"словари"},{"file":"assets/clinical.a15210b915737e32.js","integrity":"sha256-oVIQuRVzfjLX2wd7GhzWRq5Gu8Yem7r2oqMBrHrvC4E=","label":"клинические правила"},{"file":"assets/icd.38f60e5e60aec312.js","integrity":"sha256-OPYOXmCuwxLknDlCN0cYUJVeQOb9B7rREuCg5h4s6Sk=","label":"справочник диагнозов"},{"file":"assets/knowledge.151a99d67467cc77.js","integrity":"sha256-FRqZ1nRnzHfiRiQKVEYqXwqV0bgER2RjV3Io4dHzlvQ=","label":"база признаков"},{"file":"assets/analyzer.5495aa3794875092.js","integrity":"sha256-VJWqN5SHUJI62HBAAB6fQDdl7beAM9lRSHNMzuT9xR0=","label":"разборщик"}]</script>
+<script type="application/json" id="startup-assets">[{"file":"assets/theme.aa196e63620a0662.js","integrity":"sha256-qhluY2IKBmIw2Fp2K7qAaInfn1QgZpFmI5r43F+WSOE=","label":"оформление"},{"file":"assets/lexicon.3c0c3fa1c163f675.js","integrity":"sha256-PAw/ocFj9nXVVLAexp8Av/v+G01/9Qe4ujBPYwtVUdA=","label":"словари"},{"file":"assets/clinical.641fc05e739a8740.js","integrity":"sha256-ZB/AXnOah0AAfVvJgtOtWyegGfaXGC759P1MRBJGb7M=","label":"клинические правила"},{"file":"assets/icd.38f60e5e60aec312.js","integrity":"sha256-OPYOXmCuwxLknDlCN0cYUJVeQOb9B7rREuCg5h4s6Sk=","label":"справочник диагнозов"},{"file":"assets/knowledge.151a99d67467cc77.js","integrity":"sha256-FRqZ1nRnzHfiRiQKVEYqXwqV0bgER2RjV3Io4dHzlvQ=","label":"база признаков"},{"file":"assets/analyzer.320723f81de5303a.js","integrity":"sha256-Mgcj+B3lMDq6rXCrtGlhdMJ6aRTb1nUIsZL5OxxaxTk=","label":"разборщик"}]</script>
 </body>
 </html>

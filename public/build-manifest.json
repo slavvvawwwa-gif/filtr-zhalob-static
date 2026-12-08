@@ -14,11 +14,11 @@
     "brotli": 135005
   },
   "clinical": {
-    "file": "assets/clinical.a15210b915737e32.js",
-    "integrity": "sha256-oVIQuRVzfjLX2wd7GhzWRq5Gu8Yem7r2oqMBrHrvC4E=",
-    "bytes": 742845,
-    "gzip": 152588,
-    "brotli": 109008
+    "file": "assets/clinical.641fc05e739a8740.js",
+    "integrity": "sha256-ZB/AXnOah0AAfVvJgtOtWyegGfaXGC759P1MRBJGb7M=",
+    "bytes": 743338,
+    "gzip": 152716,
+    "brotli": 109138
   },
   "icd": {
     "file": "assets/icd.38f60e5e60aec312.js",
@@ -35,11 +35,11 @@
     "brotli": 5782
   },
   "analyzer": {
-    "file": "assets/analyzer.5495aa3794875092.js",
-    "integrity": "sha256-VJWqN5SHUJI62HBAAB6fQDdl7beAM9lRSHNMzuT9xR0=",
-    "bytes": 522986,
-    "gzip": 129928,
-    "brotli": 104284
+    "file": "assets/analyzer.320723f81de5303a.js",
+    "integrity": "sha256-Mgcj+B3lMDq6rXCrtGlhdMJ6aRTb1nUIsZL5OxxaxTk=",
+    "bytes": 527907,
+    "gzip": 131237,
+    "brotli": 105101
   },
   "legacy": {
     "file": "assets/legacy.d85bba2de53acb0f.js",
