@@ -35,11 +35,11 @@
     "brotli": 5782
   },
   "analyzer": {
-    "file": "assets/analyzer.320723f81de5303a.js",
-    "integrity": "sha256-Mgcj+B3lMDq6rXCrtGlhdMJ6aRTb1nUIsZL5OxxaxTk=",
+    "file": "assets/analyzer.dec391299bb8a0d2.js",
+    "integrity": "sha256-3sORKZu4oNKg5HmFWjkGkY2g2UmWMQy7y7BZNYGkwvY=",
     "bytes": 527907,
     "gzip": 131237,
-    "brotli": 105101
+    "brotli": 105183
   },
   "legacy": {
     "file": "assets/legacy.d85bba2de53acb0f.js",
