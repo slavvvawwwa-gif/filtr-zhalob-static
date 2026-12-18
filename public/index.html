@@ -1,14 +1,14 @@
 <!doctype html>
-<html lang="ru" data-app-build="20261210-v3-semantic-review1" data-app-state="loading" data-asset-cache="1" data-extra-legacy="assets/legacy.d85bba2de53acb0f.js" data-extra-legacy-integrity="sha256-2Fu6LeU6yw99gkQ9POs5fhrBha6PJ4QzrYg/VnCzjsE=" data-extra-sample="assets/sample.706d44d608c06bcc.js" data-extra-sample-integrity="sha256-cG1E1gjAa8xrIxDU2CNcNTxZH4TkTu4Crcs39e5O6cI=">
+<html lang="ru" data-app-build="20261218-global-counter" data-run-counter-url="https://filtr-zhalob-counter.filtr-zhalob-counter.workers.dev" data-app-state="loading" data-asset-cache="1" data-extra-legacy="assets/legacy.d85bba2de53acb0f.js" data-extra-legacy-integrity="sha256-2Fu6LeU6yw99gkQ9POs5fhrBha6PJ4QzrYg/VnCzjsE=" data-extra-sample="assets/sample.706d44d608c06bcc.js" data-extra-sample-integrity="sha256-cG1E1gjAa8xrIxDU2CNcNTxZH4TkTu4Crcs39e5O6cI=">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net 'sha256-aDLmmNfijLZAEkkTTqvA5xTfzphPwbtcn/IQBmb3TIM=' 'sha256-qhluY2IKBmIw2Fp2K7qAaInfn1QgZpFmI5r43F+WSOE=' 'sha256-PAw/ocFj9nXVVLAexp8Av/v+G01/9Qe4ujBPYwtVUdA=' 'sha256-yF1L0g2xurIfS6pdtThUYN/ZlnyFtMnRFs49Whe6FwE=' 'sha256-OPYOXmCuwxLknDlCN0cYUJVeQOb9B7rREuCg5h4s6Sk=' 'sha256-FRqZ1nRnzHfiRiQKVEYqXwqV0bgER2RjV3Io4dHzlvQ=' 'sha256-V6EtOAR9Dr4rbZ8sgpqJEAnLe3WCdr2ajsQ0EinegIM='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net 'sha256-2CYh4h9OuhJL/Kqgo/VgeL0d7DUJAwgZHnxauuXk0vE=' 'sha256-qhluY2IKBmIw2Fp2K7qAaInfn1QgZpFmI5r43F+WSOE=' 'sha256-FpAreWYeluGPIoYZJdBPEw33RFG+vlefOeXaX3Noq4w=' 'sha256-H1qXT5gfdMfnnyC5L8nsAFOJVCVmnLi+L04uLV8TFZM=' 'sha256-OPYOXmCuwxLknDlCN0cYUJVeQOb9B7rREuCg5h4s6Sk=' 'sha256-uhx//U/XKRF5MiBWePHRoTEQpbq5UxNDEhC95N8co+o=' 'sha256-ZmSJWdTcY+9pKg8pu6aj5iWL60i8RsHgUXFSu1dtk/k='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://*.workers.dev wss://*.workers.dev; form-action 'none'; base-uri 'none'">
 <!-- STARTUP-MONITOR -->
 <script id="startup-monitor">/* Inlined in index.html with a CSP hash: the monitor survives a failed JS download.
    Regenerate the inline copy/hash with tools/prepare-startup.js after editing. */
 (function (root) {
-  var BUILD = '20261210-v3-semantic-review1', fatal = false, ready = false, slow = false, message = '', timer;
+  var BUILD = '20261218-global-counter', fatal = false, ready = false, slow = false, message = '', timer;
   var doc = root.document, shellReady = false, extraLoads = {}, downloads = [], nextScript = 0, started = false;
   function shell() {
     if (shellReady || !doc.getElementById('src')) return;
@@ -235,6 +235,7 @@ h1{font-size:clamp(22px,2.8vw,28px);line-height:1.2;letter-spacing:-.01em;margin
 .qs .unk-list li{display:list-item;padding:2px 0;border:0}
 .qs .unk-list .note{color:var(--muted)}
 .privacy{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;color:var(--muted)}
+.analysis-counter{display:flex;align-items:center;justify-content:flex-end;gap:7px;margin-top:7px;color:var(--muted);font-size:12px;white-space:nowrap}.analysis-counter strong{color:var(--ink);font-size:14px;font-variant-numeric:tabular-nums}.analysis-count-status{font-size:11px}.analysis-count-status::before{content:"";display:inline-block;width:6px;height:6px;margin:0 5px 1px 0;border-radius:50%;background:var(--muted)}.analysis-count-status.is-online::before{background:var(--keep)}
 .compat-note{margin:0 0 14px;padding:10px 14px;border-radius:10px;background:var(--dec-soft,rgba(200,150,40,.15));color:var(--ink);font-size:13px;line-height:1.45}
 .privacy::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--keep);opacity:.8}
 
@@ -512,7 +513,7 @@ header{padding:26px 0 24px;border-bottom:1px solid var(--line);align-items:cente
 .hint{font-size:13px;color:var(--muted);line-height:1.5;margin-top:12px}.tools{padding-top:17px;margin-top:18px;border-top:1px solid var(--line);gap:10px}.btn{min-height:42px;border-radius:8px}.tools .btn.primary{order:-1;padding:11px 24px}.tools #sample{background:transparent;border-color:transparent;padding-inline:8px}.tools #clear{background:transparent;border-color:transparent;color:var(--muted);padding-inline:8px}.tools a{display:none}
 #out{max-width:920px;margin:0 auto;scroll-margin-top:24px}.funnel{padding:16px 20px;background:var(--surface);border:1px solid var(--line);border-radius:10px;gap:10px;margin-top:28px}.sec{margin-top:28px}.sec-hd h2{font-size:21px;letter-spacing:-.02em}.sec-hd .note{font-size:13px}.secd{border-bottom:1px solid var(--line);padding-bottom:18px}.tile{border-radius:10px!important}.tile:hover{border-color:var(--acc);box-shadow:0 6px 20px -12px #4a73a040}.lbl{color:var(--muted);font-family:var(--sans);letter-spacing:.035em;font-size:12px}.btn:active{transform:translateY(1px)}.sheet{border-radius:16px}.m-hd{border-bottom:1px solid var(--line)}footer{max-width:920px;margin:40px auto 0;font-size:13px;line-height:1.6}.ver{line-height:1.6!important}
 .skip{position:fixed;top:-100px;left:20px;padding:12px;background:var(--surface);z-index:20}.skip:focus{top:12px}
-@media(max-width:900px){.workspace{grid-template-columns:1fr;gap:20px;margin-top:24px}.guide{padding:0}.guide h2{font-size:26px}.guide>p{margin:10px 0 18px;max-width:65ch}.steps{display:flex;gap:18px}.steps li{flex:1;padding-bottom:0}.steps li span{display:none}.guide-link{margin-top:16px}.privacy{max-width:100%;font-size:12px}}
+@media(max-width:900px){.workspace{grid-template-columns:1fr;gap:20px;margin-top:24px}.guide{padding:0}.guide h2{font-size:26px}.guide>p{margin:10px 0 18px;max-width:65ch}.steps{display:flex;gap:18px}.steps li{flex:1;padding-bottom:0}.steps li span{display:none}.guide-link{margin-top:16px}.privacy{max-width:100%;font-size:12px}.analysis-counter{justify-content:flex-start}}
 @media(max-width:640px){body{padding:0 16px 32px}header{padding:20px 0;gap:16px}.h1row{gap:12px}.h1row h1{font-size:26px}.hlinks{gap:16px}.hlinks .btn{font-size:12px}.workspace{margin-top:22px}.guide h2{font-size:24px}.guide>p{font-size:14px}.steps{gap:10px}.steps li{padding-left:29px;font-size:12px}.steps strong{line-height:1.4}.steps li::before{width:21px;height:21px;font-size:11px}.guide-link{font-size:13px}.inp-hd{padding:18px 16px 0}.inp-body{padding:14px 16px 18px}#src{height:280px;font-size:16px;padding:14px}.tools{display:flex;flex-wrap:wrap}.tools .btn.primary{width:100%;order:-1}.tools #sample,.tools #clear{width:auto;flex:1}.hint{font-size:12px}.sec-hd h2{font-size:19px}.funnel{padding:14px;font-size:12px}.final .actions{flex-wrap:wrap}.final .actions .btn{font-size:13px}.privacy{line-height:1.45}}
 @media print{.guide,header,.skip{display:none}.workspace{display:block;margin:0}body{padding:0}}
 
@@ -572,7 +573,8 @@ header{padding-block:18px;border-bottom:1px solid var(--line);gap:12px}.h1row{ga
       <button type="button" class="theme-toggle" id="theme-toggle" aria-pressed="false">Светлая тема</button></nav></div>
       
     </div>
-    <div class="privacy">Анкета обрабатывается только в браузере и никуда не отправляется</div>
+    <div class="privacy">Текст анкеты остаётся в браузере; на сервер передаётся только отметка о завершённом разборе.</div>
+    <div class="analysis-counter" aria-live="polite" aria-atomic="true"><span>Разборов всего</span><strong id="analysis-count">—</strong><span id="analysis-count-status" class="analysis-count-status">Счётчик не подключён</span></div>
   </header>
   <section class="startup-notice" id="startup-notice" role="status" aria-live="polite">
     <p id="startup-message">Можно вставить анкету. Разбор станет доступен после загрузки приложения.</p>
@@ -661,6 +663,6 @@ header{padding-block:18px;border-bottom:1px solid var(--line);gap:12px}.h1row{ga
 
 
 
-<script type="application/json" id="startup-assets">[{"file":"assets/theme.aa196e63620a0662.js","integrity":"sha256-qhluY2IKBmIw2Fp2K7qAaInfn1QgZpFmI5r43F+WSOE=","label":"оформление"},{"file":"assets/lexicon.3c0c3fa1c163f675.js","integrity":"sha256-PAw/ocFj9nXVVLAexp8Av/v+G01/9Qe4ujBPYwtVUdA=","label":"словари"},{"file":"assets/clinical.c85d4bd20db1bab2.js","integrity":"sha256-yF1L0g2xurIfS6pdtThUYN/ZlnyFtMnRFs49Whe6FwE=","label":"клинические правила"},{"file":"assets/icd.38f60e5e60aec312.js","integrity":"sha256-OPYOXmCuwxLknDlCN0cYUJVeQOb9B7rREuCg5h4s6Sk=","label":"справочник диагнозов"},{"file":"assets/knowledge.151a99d67467cc77.js","integrity":"sha256-FRqZ1nRnzHfiRiQKVEYqXwqV0bgER2RjV3Io4dHzlvQ=","label":"база признаков"},{"file":"assets/analyzer.57a12d38047d0ebe.js","integrity":"sha256-V6EtOAR9Dr4rbZ8sgpqJEAnLe3WCdr2ajsQ0EinegIM=","label":"разборщик"}]</script>
+<script type="application/json" id="startup-assets">[{"file":"assets/theme.aa196e63620a0662.js","integrity":"sha256-qhluY2IKBmIw2Fp2K7qAaInfn1QgZpFmI5r43F+WSOE=","label":"оформление"},{"file":"assets/lexicon.16902b79661e96e1.js","integrity":"sha256-FpAreWYeluGPIoYZJdBPEw33RFG+vlefOeXaX3Noq4w=","label":"словари"},{"file":"assets/clinical.1f5a974f981f74c7.js","integrity":"sha256-H1qXT5gfdMfnnyC5L8nsAFOJVCVmnLi+L04uLV8TFZM=","label":"клинические правила"},{"file":"assets/icd.38f60e5e60aec312.js","integrity":"sha256-OPYOXmCuwxLknDlCN0cYUJVeQOb9B7rREuCg5h4s6Sk=","label":"справочник диагнозов"},{"file":"assets/knowledge.ba1c7ffd4fd72911.js","integrity":"sha256-uhx//U/XKRF5MiBWePHRoTEQpbq5UxNDEhC95N8co+o=","label":"база признаков"},{"file":"assets/analyzer.66648959d4dc63ef.js","integrity":"sha256-ZmSJWdTcY+9pKg8pu6aj5iWL60i8RsHgUXFSu1dtk/k=","label":"разборщик"}]</script>
 </body>
 </html>

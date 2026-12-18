@@ -7,18 +7,18 @@
     "brotli": 356
   },
   "lexicon": {
-    "file": "assets/lexicon.3c0c3fa1c163f675.js",
-    "integrity": "sha256-PAw/ocFj9nXVVLAexp8Av/v+G01/9Qe4ujBPYwtVUdA=",
-    "bytes": 869933,
-    "gzip": 176020,
-    "brotli": 135005
+    "file": "assets/lexicon.16902b79661e96e1.js",
+    "integrity": "sha256-FpAreWYeluGPIoYZJdBPEw33RFG+vlefOeXaX3Noq4w=",
+    "bytes": 869948,
+    "gzip": 176025,
+    "brotli": 134980
   },
   "clinical": {
-    "file": "assets/clinical.c85d4bd20db1bab2.js",
-    "integrity": "sha256-yF1L0g2xurIfS6pdtThUYN/ZlnyFtMnRFs49Whe6FwE=",
-    "bytes": 757707,
-    "gzip": 155331,
-    "brotli": 110603
+    "file": "assets/clinical.1f5a974f981f74c7.js",
+    "integrity": "sha256-H1qXT5gfdMfnnyC5L8nsAFOJVCVmnLi+L04uLV8TFZM=",
+    "bytes": 766841,
+    "gzip": 157564,
+    "brotli": 112025
   },
   "icd": {
     "file": "assets/icd.38f60e5e60aec312.js",
@@ -28,18 +28,18 @@
     "brotli": 143232
   },
   "knowledge": {
-    "file": "assets/knowledge.151a99d67467cc77.js",
-    "integrity": "sha256-FRqZ1nRnzHfiRiQKVEYqXwqV0bgER2RjV3Io4dHzlvQ=",
-    "bytes": 19545,
-    "gzip": 6555,
-    "brotli": 5782
+    "file": "assets/knowledge.ba1c7ffd4fd72911.js",
+    "integrity": "sha256-uhx//U/XKRF5MiBWePHRoTEQpbq5UxNDEhC95N8co+o=",
+    "bytes": 19614,
+    "gzip": 6588,
+    "brotli": 5813
   },
   "analyzer": {
-    "file": "assets/analyzer.57a12d38047d0ebe.js",
-    "integrity": "sha256-V6EtOAR9Dr4rbZ8sgpqJEAnLe3WCdr2ajsQ0EinegIM=",
-    "bytes": 692315,
-    "gzip": 173049,
-    "brotli": 134467
+    "file": "assets/analyzer.66648959d4dc63ef.js",
+    "integrity": "sha256-ZmSJWdTcY+9pKg8pu6aj5iWL60i8RsHgUXFSu1dtk/k=",
+    "bytes": 891520,
+    "gzip": 222225,
+    "brotli": 168075
   },
   "legacy": {
     "file": "assets/legacy.d85bba2de53acb0f.js",
