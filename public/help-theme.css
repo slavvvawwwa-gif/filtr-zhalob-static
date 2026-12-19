@@ -1,0 +1,120 @@
+/* Shared presentation for the help pages, matched to the main analyzer. */
+:root {
+  --bg: #1e2022 !important;
+  --paper: #242729 !important;
+  --surface: #242729 !important;
+  --sunk: #1e2022 !important;
+  --ink: #e4e5e7 !important;
+  --muted: #b7babe !important;
+  --faint: #9ea3a8 !important;
+  --line: #454a4e !important;
+  --edge: #737a80 !important;
+  --blue: #dfe3e6 !important;
+  --blue-pale: #30363c !important;
+  --green: #92c99c !important;
+  --green-pale: #263a2b !important;
+  --amber: #d7bb83 !important;
+  --amber-pale: #393329 !important;
+  --red: #dba09e !important;
+  --red-pale: #3d2b2b !important;
+  --shadow: none !important;
+  --sans: Arial, "IBM Plex Sans", system-ui, sans-serif;
+  color-scheme: dark !important;
+}
+
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  padding: 0 28px 48px;
+  background: var(--bg) !important;
+  color: var(--ink) !important;
+  font: 14px/1.55 var(--sans) !important;
+}
+main, .page { max-width: 1120px !important; margin-inline: auto !important; }
+
+.top {
+  min-height: 62px;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  flex-wrap: wrap;
+  margin: 0 !important;
+  padding: 16px 0 !important;
+  border-bottom: 1px solid var(--line);
+}
+.back, .more, .nav a { color: var(--muted) !important; text-decoration: none; }
+.back:hover, .more:hover, .nav a:hover { color: var(--ink) !important; }
+.theme {
+  min-height: 34px;
+  margin-left: auto;
+  padding: 7px 11px !important;
+  border: 1px solid #b9bec3 !important;
+  border-radius: 3px !important;
+  background: #e9ecef !important;
+  color: #202428 !important;
+  font: 500 12px/1.35 var(--sans) !important;
+  cursor: pointer;
+}
+.theme:hover { background: #fff !important; }
+.theme:focus-visible, a:focus-visible { outline: 2px solid #8bbee9; outline-offset: 3px; }
+
+.hero {
+  margin: 0 !important;
+  padding: 30px 0 24px !important;
+  border: 0 !important;
+  border-bottom: 1px solid var(--line) !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+.eyebrow { color: var(--muted) !important; font: 400 12px/1.4 var(--sans) !important; letter-spacing: .02em !important; }
+h1, .hero h1 { max-width: 34ch !important; margin: 8px 0 10px !important; font-size: 24px !important; line-height: 1.3 !important; letter-spacing: 0 !important; font-weight: 600 !important; }
+h2 { font-size: 18px !important; line-height: 1.35; letter-spacing: 0 !important; }
+h3 { font-size: 15px !important; line-height: 1.4; }
+.lead { max-width: 72ch !important; margin: 0 !important; color: var(--muted) !important; font-size: 14px !important; line-height: 1.6 !important; }
+.hero-meta { margin-top: 14px !important; }
+.pill { border-radius: 3px !important; background: var(--surface) !important; color: var(--muted) !important; }
+.nav { gap: 18px !important; margin: 16px 0 28px !important; }
+.nav a { padding: 5px 0 !important; border: 0 !important; border-bottom: 1px solid transparent !important; border-radius: 0 !important; background: transparent !important; font-size: 12px !important; }
+.nav a:hover { border-bottom-color: var(--edge) !important; }
+
+.section { margin-top: 30px !important; }
+.section-head { margin-bottom: 12px !important; }
+.section-head p, .caption { color: var(--muted) !important; }
+.canvas, .diagram, .notes {
+  border: 1px solid var(--edge) !important;
+  border-radius: 4px !important;
+  background: var(--surface) !important;
+  box-shadow: none !important;
+}
+.canvas, .diagram { padding: clamp(14px, 2.5vw, 22px) !important; }
+.canvas-title { color: var(--muted) !important; font: 600 11px/1.45 var(--sans) !important; letter-spacing: .03em !important; }
+.lane, .node, .profile, .lane-node, .explain article, .branch, .note {
+  border-color: var(--line) !important;
+  border-radius: 3px !important;
+}
+.lane { background: var(--surface) !important; }
+.lane-name, .lane-title { background: var(--blue-pale) !important; color: var(--ink) !important; }
+.lane-body, .lane-content { background: var(--surface) !important; }
+.node, .task, .profile, .lane-node { background: var(--sunk) !important; color: var(--ink) !important; }
+.node.key, .task.primary { border-color: var(--edge) !important; background: #30363c !important; }
+.node.end, .start, .finish { border-color: var(--green) !important; background: var(--green-pale) !important; }
+.gateway::before { border-color: var(--amber) !important; background: var(--amber-pale) !important; }
+.branch.yes { border-color: var(--green) !important; }
+.branch.ask { border-color: var(--amber) !important; }
+.profile b, .lane-node::after, .arrow, .task::after, .node.task::after, .gateway::after { color: var(--muted) !important; border-color: var(--muted) !important; }
+.join { border-color: var(--green) !important; border-radius: 3px !important; background: var(--green-pale) !important; color: var(--green) !important; }
+.explain article { background: var(--sunk) !important; }
+.explain p, .note p, .caption, .legend, .diagram-head span { color: var(--muted) !important; }
+.keyline { border-color: var(--edge) !important; border-radius: 3px !important; background: #30363c !important; color: var(--muted) !important; }
+footer { margin-top: 30px !important; padding-top: 14px !important; border-top: 1px solid var(--line) !important; color: var(--muted) !important; font-size: 12px !important; }
+
+@media (max-width: 640px) {
+  body { padding: 0 16px 32px !important; }
+  .top { min-height: 56px; gap: 12px; padding: 14px 0 !important; }
+  .hero { padding: 24px 0 20px !important; }
+  h1, .hero h1 { font-size: 22px !important; }
+  .section { margin-top: 24px !important; }
+  .nav { gap: 8px 16px !important; margin-bottom: 22px !important; }
+  .canvas, .diagram { padding: 12px !important; }
+}
