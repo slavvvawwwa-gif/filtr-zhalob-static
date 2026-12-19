@@ -15,6 +15,10 @@
 @media(max-width:700px){.node.task::after,.gateway::after{display:none}}
 @media(max-width:560px){body{padding:16px 12px 48px}.top{margin-bottom:14px}.hero{border-radius:16px}.bpmn{grid-template-columns:1fr;gap:9px}.node{min-height:64px}.node.end{min-height:56px;border-radius:99px}.gateway{width:100%;height:64px;min-height:64px}.gateway::before{inset:7px 34%}.lanes{margin-top:12px}.lane{grid-template-columns:1fr}.lane-name{padding:9px 12px}.lane-body{align-items:stretch}.lane-node{flex:1;min-width:130px}.explain{grid-template-columns:1fr}.section-head{display:block}.section-head p{margin-top:6px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+/* Keep the gateway label upright; draw only its diamond background rotated. */
+.gateway{transform:none!important;border:0!important;background:transparent!important;position:relative;overflow:visible}
+.gateway::before{content:"";position:absolute;inset:11px;transform:rotate(45deg);border:1.5px solid var(--amber);background:var(--amber-pale);border-radius:8px;z-index:0}
+.gateway span{position:relative;z-index:1;transform:none!important;max-width:100%;overflow-wrap:anywhere}
 </style>
 </head>
 <body>

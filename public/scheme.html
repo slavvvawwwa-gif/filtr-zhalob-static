@@ -15,6 +15,11 @@
 @media(max-width:850px){.sequence{display:grid;grid-template-columns:1fr;gap:10px}.task,.start,.finish,.gateway{min-height:60px;width:auto;min-width:0;height:auto;flex:auto;border-radius:10px;transform:none}.gateway::before{inset:7px 34%}.task::after{display:none}.start,.finish{border-radius:99px;min-height:48px}.branch-labels,.legend{margin-left:0}}
 @media(max-width:620px){body{padding:14px 10px 40px}.top{margin-bottom:14px}.hero,.diagram,.notes{border-radius:15px}.lane{grid-template-columns:1fr}.lane-title{padding:9px 13px}.lane-content{padding:12px}.sequence{display:grid;grid-template-columns:1fr;gap:10px}.task,.start,.finish,.gateway{min-height:60px;width:auto;min-width:0;height:auto;flex:auto;border-radius:10px;transform:none}.gateway span{transform:none}.task::after{display:none}.start,.finish{border-radius:99px;min-height:48px}.branch-labels{grid-template-columns:1fr}.parallel{grid-template-columns:1fr}.notes{grid-template-columns:1fr}.note{border-right:0;border-bottom:1px solid var(--line)}.diagram-head{display:block}.diagram-head span{display:block;margin-top:4px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+/* Keep the gateway text upright; draw the BPMN diamond as its own layer. */
+.gateway{transform:none!important;border:0!important;background:transparent!important;position:relative;overflow:visible}
+.gateway::before{content:"";position:absolute;inset:12px;transform:rotate(45deg);border:1.5px solid var(--amber);background:var(--amber-pale);border-radius:7px;z-index:0}
+.gateway span{position:relative;z-index:1;transform:none!important;max-width:100%;overflow-wrap:anywhere}
+@media(max-width:850px){.sequence{display:grid!important;grid-template-columns:1fr!important;gap:10px!important}.task,.start,.finish,.gateway{width:auto!important;min-width:0!important;min-height:60px!important;height:auto!important;flex:auto!important;transform:none!important}.gateway{height:64px!important;min-height:64px!important}.gateway::before{inset:7px 34%}.task::after{display:none!important}.start,.finish{min-height:48px!important;border-radius:99px!important}}
 </style>
 </head>
 <body>
