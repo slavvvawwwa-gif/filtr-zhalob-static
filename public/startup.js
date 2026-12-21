@@ -1,8 +1,9 @@
 /* Inlined in index.html with a CSP hash: the monitor survives a failed JS download.
    Regenerate the inline copy/hash with tools/prepare-startup.js after editing. */
 (function (root) {
-  var BUILD = '20261218-global-counter', fatal = false, ready = false, slow = false, message = '', timer;
+  var BUILD = '20261221-chunked-gzip1', fatal = false, ready = false, slow = false, message = '', timer;
   var doc = root.document, shellReady = false, extraLoads = {}, downloads = [], nextScript = 0, started = false;
+  var activeParts = 0, maxActiveParts = 2, partQueue = [];
   function shell() {
     if (shellReady || !doc.getElementById('src')) return;
     shellReady = true;
@@ -62,7 +63,10 @@
     var loaded = downloads.filter(function (item) { return item.text !== null || item.executed; }).length;
     var pending = downloads.filter(function (item) { return item.text === null && !item.executed; });
     message = 'Загружено ' + loaded + ' из ' + downloads.length + ' компонентов.';
-    if (pending.length) message += ' Ожидаются: ' + pending.map(function (item) { return item.label; }).join(', ') + '.';
+    if (pending.length) message += ' Ожидаются: ' + pending.map(function (item) {
+      var done = item.parts.filter(function (part) { return part.buffer !== null || part.text !== null; }).length;
+      return item.label + (item.parts.length > 1 ? ' (' + done + '/' + item.parts.length + ' частей)' : '');
+    }).join(', ') + '.';
     if (slow) message += ' Анкета сохранена в открытой вкладке. Можно повторить загрузку.';
     paint();
   }
@@ -78,41 +82,89 @@
       nextScript++;
     }
   }
-  function download(item) {
-    if (item.loading || item.executed || item.text !== null || fatal) return;
-    item.loading = true;
-    item.attempts++;
+  function enqueuePart(item, part) {
+    if (fatal || item.executed || item.text !== null || part.buffer !== null || part.text !== null || part.loading || part.queued || part.failed) return;
+    part.queued = true;
+    partQueue.push({item: item, part: part});
+  }
+  function bytesToBase64(bytes) {
+    var binary = '', step = 16384;
+    for (var i = 0; i < bytes.length; i += step) binary += String.fromCharCode.apply(null, bytes.subarray(i, Math.min(i + step, bytes.length)));
+    return root.btoa(binary);
+  }
+  function verifyBytes(item, bytes) {
+    if (!item.integrity || !root.crypto || !root.crypto.subtle) return Promise.resolve(true);
+    return root.crypto.subtle.digest('SHA-256', bytes).then(function (digest) {
+      return item.integrity === 'sha256-' + bytesToBase64(new Uint8Array(digest));
+    });
+  }
+  function assemble(item) {
+    if (item.text !== null || item.executed || item.parts.some(function (part) { return part.buffer === null && part.text === null; })) return;
+    if (item.raw) {
+      item.text = item.parts[0].text;
+      executeAvailable(); showProgress(); return;
+    }
+    var size = item.parts.reduce(function (total, part) { return total + part.buffer.byteLength; }, 0);
+    var compressed = new Uint8Array(size), offset = 0;
+    item.parts.forEach(function (part) { compressed.set(new Uint8Array(part.buffer), offset); offset += part.buffer.byteLength; });
+    try {
+      var stream = new Blob([compressed]).stream().pipeThrough(new root.DecompressionStream('gzip'));
+      new Response(stream).arrayBuffer().then(function (bytes) {
+        return verifyBytes(item, bytes).then(function (valid) {
+          if (!valid) throw new Error('integrity');
+          item.text = new root.TextDecoder().decode(bytes);
+          executeAvailable(); showProgress();
+        });
+      }).catch(function () { fail('Не удалось проверить или распаковать компонент «' + item.label + '». Перезагрузите страницу.'); });
+    } catch (_) { fail('Браузер не смог распаковать компонент «' + item.label + '». Обновите браузер и повторите загрузку.'); }
+  }
+  function loadPart(item, part) {
+    part.queued = false; part.loading = true; part.attempts++;
+    activeParts++;
     var controller = new AbortController();
-    var timeout = root.setTimeout(function () { controller.abort(); }, 15000);
-    fetch(item.file, {integrity: item.integrity, signal: controller.signal, credentials: 'omit', cache: 'default'})
+    var timeout = root.setTimeout(function () { controller.abort(); }, 30000);
+    fetch(part.file, {integrity: part.integrity, signal: controller.signal, credentials: 'omit', cache: 'default'})
       .then(function (response) {
         if (!response.ok) throw new Error('HTTP ' + response.status);
-        return response.text();
+        return part.raw ? response.text() : response.arrayBuffer();
       })
-      .then(function (text) {
-        root.clearTimeout(timeout);
-        item.loading = false;
-        item.text = text;
-        executeAvailable();
-        showProgress();
+      .then(function (value) {
+        root.clearTimeout(timeout); part.loading = false; activeParts--;
+        if (part.raw) part.text = value; else part.buffer = value;
+        assemble(item); showProgress(); pumpParts();
       }, function () {
-        root.clearTimeout(timeout);
-        item.loading = false;
+        root.clearTimeout(timeout); part.loading = false; activeParts--;
         slow = true;
-        showProgress();
-        if (item.attempts < 3) {
-          item.retryTimer = root.setTimeout(function () { item.retryTimer = null; download(item); }, item.attempts * 1500);
-        }
+        if (part.attempts < 3) {
+          part.retryTimer = root.setTimeout(function () { part.retryTimer = null; enqueuePart(item, part); pumpParts(); }, part.attempts * 1500);
+        } else part.failed = true;
+        showProgress(); pumpParts();
       });
+  }
+  function pumpParts() {
+    while (!fatal && activeParts < maxActiveParts && partQueue.length) {
+      var job = partQueue.shift();
+      if (!job.part.queued || job.part.loading || job.part.buffer !== null || job.part.text !== null || job.item.executed) continue;
+      loadPart(job.item, job.part);
+    }
+  }
+  function queueInitialParts() {
+    var ordered = downloads.slice().sort(function (a, b) { return a.gzip - b.gzip; });
+    var longest = ordered.reduce(function (count, item) { return Math.max(count, item.parts.length); }, 0);
+    for (var index = 0; index < longest; index++) ordered.forEach(function (item) { if (item.parts[index]) enqueuePart(item, item.parts[index]); });
+    pumpParts();
   }
   function retryDownloads() {
     downloads.forEach(function (item) {
-      if (item.loading || item.executed || item.text !== null) return;
-      root.clearTimeout(item.retryTimer);
-      item.retryTimer = null;
-      item.attempts = 0;
-      download(item);
+      if (item.executed || item.text !== null) return;
+      item.parts.forEach(function (part) {
+        if (part.retryTimer) root.clearTimeout(part.retryTimer);
+        part.retryTimer = null;
+        if (part.failed) { part.failed = false; part.attempts = 0; }
+        enqueuePart(item, part);
+      });
     });
+    pumpParts();
   }
   function startDownloads() {
     var manifest = doc.getElementById('startup-assets');
@@ -123,13 +175,17 @@
       return;
     }
     try {
+      var canDecompress = typeof root.DecompressionStream === 'function' && typeof root.TextDecoder === 'function' && typeof root.Response === 'function' && typeof root.Blob === 'function' && typeof root.Blob.prototype.stream === 'function' && root.crypto && root.crypto.subtle && typeof root.btoa === 'function';
       downloads = JSON.parse(manifest.textContent).map(function (item) {
-        return {file: item.file, integrity: item.integrity, label: item.label,
-          text: null, loading: false, executed: false, attempts: 0, retryTimer: null};
+        var raw = !canDecompress || !item.chunks || !item.chunks.length;
+        var parts = raw ? [{file:item.file,integrity:item.integrity,raw:true}] : item.chunks;
+        return {file: item.file, integrity: item.integrity, label: item.label, gzip: item.gzip || item.bytes || 0, raw:raw,
+          parts:parts.map(function (part) { return {file:part.file,integrity:part.integrity,buffer:null,text:null,raw:!!part.raw,loading:false,queued:false,failed:false,attempts:0,retryTimer:null}; }),
+          text: null, executed: false};
       });
     } catch (error) { fail('Не удалось прочитать список компонентов. Перезагрузите страницу.'); return; }
     showProgress();
-    downloads.forEach(download);
+    queueInitialParts();
   }
   root.addEventListener('online', function () { if (started && !ready && !fatal) retryDownloads(); });
   root.ComplaintBoot = {
