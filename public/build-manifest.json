@@ -85,21 +85,21 @@
     ]
   },
   "analyzer": {
-    "file": "assets/analyzer.2b94b9afe91b9358.js",
-    "integrity": "sha256-K5S5r+kbk1jZZxzFryat/f0ys0K9ejvgpw9YMDRC1gc=",
-    "bytes": 892237,
-    "gzip": 222499,
-    "brotli": 168257,
+    "file": "assets/analyzer.86da0cee0c69f385.js",
+    "integrity": "sha256-htoM7gxp84X6HGDFG4G3ffwzPRnTofdZMBp4xL0rr80=",
+    "bytes": 892574,
+    "gzip": 222607,
+    "brotli": 168409,
     "chunks": [
       {
-        "file": "assets/analyzer.2b94b9afe91b9358.js.gz.000",
+        "file": "assets/analyzer.86da0cee0c69f385.js.gz.000",
         "integrity": "sha256-x1Zh73oRN56kNEi3WhB5srKx7Mt2rh06gqrjD+BzJnM=",
         "bytes": 131072
       },
       {
-        "file": "assets/analyzer.2b94b9afe91b9358.js.gz.001",
-        "integrity": "sha256-3NlSmyLJJ1wakN9uRfW379PO4StDNOTeW/C5XMtOljU=",
-        "bytes": 91427
+        "file": "assets/analyzer.86da0cee0c69f385.js.gz.001",
+        "integrity": "sha256-gx3KarH4H9DN5nKL5NRJvnQ8N0mXSQSbe7/lnnOtjUU=",
+        "bytes": 91535
       }
     ]
   },

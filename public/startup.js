@@ -1,7 +1,7 @@
 /* Inlined in index.html with a CSP hash: the monitor survives a failed JS download.
    Regenerate the inline copy/hash with tools/prepare-startup.js after editing. */
 (function (root) {
-  var BUILD = '20261221-chunked-gzip1', fatal = false, ready = false, slow = false, message = '', timer;
+  var BUILD = '20261221-counter-status1', fatal = false, ready = false, slow = false, message = '', timer;
   var doc = root.document, shellReady = false, extraLoads = {}, downloads = [], nextScript = 0, started = false;
   var activeParts = 0, maxActiveParts = 2, partQueue = [];
   function shell() {
