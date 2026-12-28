@@ -1,5 +1,5 @@
 (function () {
-  var APP_BUILD = 'v4-release-56';
+  var APP_BUILD = 'v4-release-57';
   if (!window.ComplaintBoot || typeof window.ComplaintBoot.check !== 'function') {
     var startupMessage = 'Не удалось запустить приложение: обновите страницу для загрузки согласованной версии файлов.';
     var startupStatus = document.getElementById('status');
@@ -987,6 +987,11 @@
   function directionOptions(id,options){
     var labels=options.map(function(t){
       if(!Engine.studyBelongs(id,t))return null;
+      if(/^(?:ДНК-диагностика|генетическое исследование)$/i.test(t)){
+        if(id==='cardio')return 'Генетическое исследование (кардиологическая панель)';
+        if(id==='neuro')return 'Генетическое исследование (неврологическая панель)';
+        return 'Генетическое исследование';
+      }
       if(id==='ortho'&&/^рентгенография (?:коленного сустава|коленных суставов)(?: стоя| \(стоя\))?$/i.test(t))return 'Рентгенография коленных суставов';
       if(id==='rheum'&&/^УЗИ (?:коленного сустава|коленных суставов|суставов коленей)$/i.test(t))return 'УЗИ коленных суставов';
       if(id==='psych'&&excludedFromPsychiatry(t))return null;
