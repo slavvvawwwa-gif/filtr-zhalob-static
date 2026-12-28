@@ -1,5 +1,5 @@
 (function () {
-  var APP_BUILD = 'v4-release-51';
+  var APP_BUILD = 'v4-release-51bb';
   if (!window.ComplaintBoot || typeof window.ComplaintBoot.check !== 'function') {
     var startupMessage = 'Не удалось запустить приложение: обновите страницу для загрузки согласованной версии файлов.';
     var startupStatus = document.getElementById('status');
@@ -686,6 +686,7 @@
     'натрий сыворотки':'Натрий','калий сыворотки':'Калий','хлор':'Хлориды','хлор крови':'Хлориды',
     'фосфор крови':'Фосфор неорганический','фосфаты':'Фосфор неорганический','магний сыворотки':'Магний',
     'общий кальций':'Кальций общий','ионизированный кальций':'Кальций ионизированный',
+    'мочевая кислота крови':'Мочевая кислота',
     'alt':'АЛТ','ast':'АСТ','фосфор':'Фосфор неорганический','альбумин крови':'Альбумин','магний крови':'Магний',
     'калий крови':'Калий','натрий крови':'Натрий','кальций крови':'Кальций общий',
     'кальций':'Кальций общий','глюкоза крови':'Глюкоза','билирубин':'Билирубин общий',
@@ -719,18 +720,27 @@
     return labPanels[0];
   }
   // Extra profiles get an unchecked panel. Only original orders are preselected.
+  // Older catalogues store some electrolyte selections as one comma-separated label.
+  function labMembers(study){
+    var name=labName(study);
+    if(name==='Кальций общий и ионизированный')return ['Кальций общий','Кальций ионизированный'];
+    if(name==='Билирубин общий и непрямой')return ['Билирубин общий','Билирубин непрямой'];
+    if(name)return [name];
+    var parts=study.split(/,\s*| и /i).map(labName);
+    if(parts.length>1&&parts.every(function(n){return labPanelFor(n)===labPanels[1];}))return parts;
+    return [];
+  }
   function groupLabStudies(id,plan,assigned,panel){
     var choices=[],extra=[],lines=Object.create(null),defaultLine=null;
     var offered=labProfiles.has(id),title=panel.title;
     ['primary','additional'].forEach(function(line){
       plan[line]=plan[line].filter(function(study){
-        var name=labName(study);
-        if(labPanelFor(name)!==panel)return true;
+        var names=labMembers(study);
+        if(!names.length||labPanelFor(names[0])!==panel)return true;
         offered=true;
-        var names=[name];
-        if(name==='Кальций общий и ионизированный')names=['Кальций общий','Кальций ионизированный'];
-        if(name==='Билирубин общий и непрямой')names=['Билирубин общий','Билирубин непрямой'];
-        if(names.length===1&&name!==title&&!panel.groups.some(function(g){return g[1].includes(name);}))extra.push(name);
+        names.forEach(function(label){
+          if(label!==title&&!panel.groups.some(function(g){return g[1].includes(label);}))extra.push(label);
+        });
         if(assigned[line].includes(study)){
           if(!defaultLine)defaultLine=line;
           names.forEach(function(label){
@@ -961,6 +971,7 @@
         seen[key]=true;return true;
       }
       function defaultOption(t){
+        if(labMembers(t).length)return t;
         return StudyOptions.panelFor(t,d.id)||StudyOptions.optionsFor(t)[0];
       }
       plan[d.id]={
