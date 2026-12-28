@@ -1,5 +1,5 @@
 (function () {
-  var APP_BUILD = 'v4-release-52';
+  var APP_BUILD = 'v4-release-53';
   if (!window.ComplaintBoot || typeof window.ComplaintBoot.check !== 'function') {
     var startupMessage = 'Не удалось запустить приложение: обновите страницу для загрузки согласованной версии файлов.';
     var startupStatus = document.getElementById('status');
@@ -766,9 +766,79 @@
           (choices.includes(name)?' checked':'')+'><span>'+esc(name)+'</span></label>';
       }).join('')+'</fieldset>';
     }).join('');
-    return '<div class="lab-panel"><label class="study-option"><input type="checkbox" data-study="'+esc(key)+'"'+
-      (selectedStudies[key]?' checked':'')+'><span>'+state.panel.title+'</span></label>'+
-      '<div class="lab-list"'+(selectedStudies[key]?'':' hidden')+'>'+rows+'</div></div>';
+    var title=esc(state.panel.title);
+    return '<div class="lab-panel"><input type="checkbox" aria-label="'+title+'" data-study="'+esc(key)+'"'+
+      (selectedStudies[key]?' checked':'')+'>'+
+      '<button class="lab-toggle" type="button" aria-expanded="false"><span>'+title+'</span>'+
+      '<span class="lab-count"></span></button>'+
+      '<div class="lab-list" popover="auto" role="group" aria-label="'+title+'">'+
+      '<div class="lab-head"><strong>'+title+'</strong><button class="btn sm lab-done" type="button">Готово</button></div>'+
+      rows+'</div></div>';
+  }
+  function placeLabList(list,button){
+    // Screen density changes the CSS zoom, while client rects use viewport pixels.
+    var scale=list.currentCSSZoom||list.getBoundingClientRect().width/list.offsetWidth||1;
+    var rect=button.getBoundingClientRect(),margin=8;
+    var width=Math.min(390*scale,document.documentElement.clientWidth-2*margin);
+    var below=window.innerHeight-rect.bottom-margin,above=rect.top-margin;
+    list.style.width=width/scale+'px';
+    var up=below<Math.min(320,list.scrollHeight*scale)&&above>below;
+    list.style.maxHeight=Math.min(350,Math.max(80,(up?above:below)-5)/scale)+'px';
+    var left=Math.max(margin,Math.min(rect.left,document.documentElement.clientWidth-width-margin));
+    var top=up?rect.top-list.getBoundingClientRect().height-4:rect.bottom+4;
+    list.style.left=left/scale+'px';
+    list.style.top=Math.max(margin,top)/scale+'px';
+  }
+  function bindLabPanel(panel,index,refresh){
+    var master=panel.querySelector('[data-study]'),list=panel.querySelector('.lab-list');
+    var button=panel.querySelector('.lab-toggle'),count=panel.querySelector('.lab-count');
+    var state=selectedStudies.panels[master.dataset.study];
+    if(!list.showPopover)list.hidden=true;
+    list.id='lab-options-'+index;
+    button.setAttribute('aria-controls',list.id);
+
+    function close(){if(list.hidePopover)list.hidePopover();else {list.hidden=true;button.setAttribute('aria-expanded','false');}}
+    function reposition(event){
+      if(list.contains(event.target))return;
+      var rect=button.getBoundingClientRect();
+      if(!rect.width||rect.bottom<0||rect.top>window.innerHeight)close();
+      else placeLabList(list,button);
+    }
+    function open(){
+      if(!list.showPopover){list.hidden=false;button.setAttribute('aria-expanded','true');return;}
+      list.showPopover();
+      placeLabList(list,button);
+      list.scrollTop=0;
+    }
+    list.addEventListener('beforetoggle',function(event){
+      var visible=event.newState==='open';
+      button.setAttribute('aria-expanded',String(visible));
+      if(visible){
+        document.addEventListener('scroll',reposition,true);
+        window.addEventListener('resize',reposition);
+      }else{
+        document.removeEventListener('scroll',reposition,true);
+        window.removeEventListener('resize',reposition);
+      }
+    });
+    // Use the native invoker so a second click closes the same list.
+    if(list.showPopover)button.popoverTargetElement=list;
+    button.addEventListener('click',function(event){
+      event.preventDefault();
+      if(!master.checked)master.click();
+      else if(button.getAttribute('aria-expanded')==='true')close();
+      else open();
+    });
+    list.querySelector('.lab-done').addEventListener('click',function(){close();button.focus({preventScroll:true});});
+    master.addEventListener('change',function(){
+      if(master.checked)open();
+      else close();
+    });
+    list.addEventListener('change',function(){
+      state.choices=Array.from(list.querySelectorAll('input:checked'),function(box){return box.value;});
+      count.textContent=state.choices.length?String(state.choices.length):'';
+      refresh();
+    });
   }
   function selectedForDirection(id,plan,selection){
     var options=withCustomStudies(id,plan);
@@ -1208,13 +1278,8 @@
         box.dispatchEvent(new Event('change',{bubbles:true}));
       });
     });
-    out.querySelectorAll('.lab-panel').forEach(function(panel){
-      var master=panel.querySelector('[data-study]'),list=panel.querySelector('.lab-list');
-      master.addEventListener('change',function(){list.hidden=!master.checked;});
-      list.addEventListener('change',function(){
-        selectedStudies.panels[master.dataset.study].choices=Array.from(list.querySelectorAll('input:checked'),function(box){return box.value;});
-        refreshStudySummary();
-      });
+    out.querySelectorAll('.lab-panel').forEach(function(panel,index){
+      bindLabPanel(panel,index,refreshStudySummary);
     });
     function refreshStudySummary(){
       doctors.update();
@@ -1224,17 +1289,27 @@
       if (!$('summary-panel').hidden) $('summary-text').value=text;
     }
     // Keep keys rather than DOM nodes: adding a custom study rebuilds the panel.
+    // Include individually unchecked orders in the next direction-wide restore.
+    var removed=selectedStudies.removed||(selectedStudies.removed=new Map());
     var cleared=selectedStudies.cleared||(selectedStudies.cleared=new Map());
     out.querySelectorAll('.study-group').forEach(function(group){
       var clear=group.querySelector('.study-clear');
       var id=group.querySelector('.study-add').dataset.direction;
       var specialty=group.querySelector('summary span').textContent;
+      var unchecked=removed.get(id)||new Set();
+      removed.set(id,unchecked);
       function updateClearButton(){
         group.querySelectorAll('.lab-panel').forEach(function(panel){
-          panel.querySelector('.lab-list').hidden=!panel.querySelector('[data-study]').checked;
+          var box=panel.querySelector('[data-study]'),state=selectedStudies.panels[box.dataset.study];
+          panel.querySelector('.lab-count').textContent=box.checked&&state.choices.length?String(state.choices.length):'';
+          if(!box.checked){
+            var popup=panel.querySelector('.lab-list');
+            if(popup.hidePopover)popup.hidePopover();else popup.hidden=true;
+          }
         });
         var hasChoice=!!group.querySelector('[data-study]:checked');
         if(hasChoice)cleared.delete(id);
+        else if(unchecked.size)cleared.set(id,new Set(unchecked));
         var caption=cleared.has(id)?'Вернуть галочки':'Снять галочки';
         clear.classList.toggle('restore',cleared.has(id));
         clear.textContent=caption;
@@ -1243,7 +1318,10 @@
       }
       group.querySelectorAll('[data-study]').forEach(function(box){
         box.addEventListener('change',function(){
-          selectedStudies[this.dataset.study]=this.checked;
+          var key=this.dataset.study;
+          if(this.checked)unchecked.delete(key);
+          else unchecked.add(key);
+          selectedStudies[key]=this.checked;
           updateClearButton();
           refreshStudySummary();
         });
@@ -1257,13 +1335,15 @@
             selectedStudies[box.dataset.study]=box.checked;
           });
           cleared.delete(id);
+          unchecked.clear();
         }else{
-          var previous=new Set();
+          var previous=new Set(unchecked);
           group.querySelectorAll('[data-study]:checked').forEach(function(box){
             previous.add(box.dataset.study);
             box.checked=false;
             selectedStudies[box.dataset.study]=false;
           });
+          unchecked.clear();
           if(previous.size)cleared.set(id,previous);
         }
         updateClearButton();
