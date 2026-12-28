@@ -1,5 +1,5 @@
 (function () {
-  var APP_BUILD = 'v4-release-55';
+  var APP_BUILD = 'v4-release-56';
   if (!window.ComplaintBoot || typeof window.ComplaintBoot.check !== 'function') {
     var startupMessage = 'Не удалось запустить приложение: обновите страницу для загрузки согласованной версии файлов.';
     var startupStatus = document.getElementById('status');
@@ -878,7 +878,7 @@
     });
     return result;
   }
-  var summaryHeading='НАПРАВЛЕНИЕ ДЛЯ ОБСЛЕДОВАНИЯ';
+  var summaryHeading='НАПРАВЛЕНИЯ ДЛЯ ОБСЛЕДОВАНИЯ';
   var referralHeading='ПОДГОТОВКА К ПРИЕМУ ТЕРАПЕВТА ДЛЯ НАПРАВЛЕНИЯ К СПЕЦИАЛИСТАМ';
   var referralDivider='┄'.repeat(28);
   var psychHeading='По результатам разбора психиатрического направления дополнительно рекомендуется пройти:';
