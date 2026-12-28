@@ -37,7 +37,7 @@
     'RPR':'быстрый плазменный реагиновый тест',
     'IGRA':'тест высвобождения интерферона-гамма',
     'T-SPOT':'тест Т-клеточного ответа на антигены микобактерий туберкулёза',
-    'ДНК':'дезоксирибонуклеиновая кислота','РНК':'рибонуклеиновая кислота',
+    'РНК':'рибонуклеиновая кислота',
     'FV':'фактор V свёртывания крови','G20210A':'вариант гена протромбина',
     'UGT1A1':'ген уридиндифосфат-глюкуронозилтрансферазы 1A1',
     'DYT1':'обозначение наследственной дистонии, связанной с геном TOR1A',
@@ -61,7 +61,7 @@
     'FIESTA':'высокоразрешающая МР-последовательность со стационарным сигналом',
     'УЗИ':'ультразвуковое исследование','УЗДС':'ультразвуковое дуплексное сканирование',
     'ТРУЗИ':'трансректальное ультразвуковое исследование','ФЛГ':'флюорография',
-    'ЭГДС':'эзофагогастродуоденоскопия','ФГДС':'фиброгастродуоденоскопия',
+    'ЭГДС':'эзофагогастродуоденоскопия',
     'ЭЭГ':'электроэнцефалография','ЭМГ':'электромиография','ЭНМГ':'электронейромиография',
     'КСВП':'коротколатентные слуховые вызванные потенциалы',
     'ОКТ':'оптическая когерентная томография','ОПТГ':'ортопантомография',
@@ -73,23 +73,71 @@
     'GAD':'шкала оценки генерализованной тревоги','SPIN':'опросник социальной тревожности',
     'PCL-5':'опросник симптомов посттравматического стрессового расстройства',
     'PHQ-9':'опросник выраженности депрессии','PHQ-15':'опросник выраженности соматических симптомов',
-    'Y-BOCS':'шкала Йеля — Брауна для оценки обсессивно-компульсивных симптомов',
+    'Y-BOCS':'шкала Йеля-Брауна для оценки обсессивно-компульсивных симптомов',
     'YMRS':'шкала Янга для оценки мании','PDSS':'шкала тяжести панического расстройства',
     'MoCA':'Монреальская шкала оценки когнитивных функций',
     'AUDIT':'опросник употребления алкоголя и связанных с ним нарушений'
   };
   function norm(text){return text.toLowerCase().replace(/ё/g,'е').replace(/[—–]/g,'-').replace(/\s+/g,' ').trim();}
   function escape(text){return text.replace(/[.*+?^{}$()|[\]\\]/g,'\\$&');}
-  var pattern=Object.keys(names).sort(function(a,b){return b.length-a.length;}).map(escape).join('|');
-  var re=new RegExp('(^|[^а-яёa-z0-9])('+pattern+')(?![а-яёa-z0-9])','gi');
-  var lookup={};Object.keys(names).forEach(function(key){lookup[key.toLowerCase()]=names[key];});
+  // Expand only the main imaging methods, the joint in question and
+  // immunoglobulin classes. Other abbreviations remain in their usual form.
+  var expanded=['PCL-5','HADS','GAD-7','PDSS','Y-BOCS','SPIN','PHQ-15','PHQ-9','YMRS','AUDIT','MoCA','КТ','МРТ','УЗИ','УЗДС','ВНЧС','IgA','IgM','IgG','IgG4','IgE'];
+  var pattern=expanded.sort(function(a,b){return b.length-a.length;}).map(escape).join('|');
+  var re=new RegExp('(^|[^а-яёa-z0-9])('+pattern+')(?![а-яёa-z0-9-])','gi');
+  var lookup={};expanded.forEach(function(key){lookup[key.toLowerCase()]=names[key];});
+  var redundant=Object.keys(names).filter(function(key){return expanded.indexOf(key)<0;}).map(function(key){
+    return new RegExp('(^|[^а-яёa-z0-9])('+escape(key)+')\\s*\\('+escape(names[key])+'\\)','gi');
+  });
+  function capitalize(name){
+    var label=String(name).trim();
+    if(/^(?:pH|dsDNA|mRNA|miRNA|hCG|eGFR)(?=$|[^a-zA-Z])/i.test(label))return label;
+    return label.replace(/^([^а-яёa-z]*)([а-яёa-z])/i,function(match,prefix,letter){
+      return prefix+letter.toUpperCase();
+    });
+  }
   function explain(study){
-    var text=String(study),original=norm(text);
+    return capitalize(explainedName(study));
+  }
+  function explainedName(study){
+    var text=String(study)
+      .replace(/КЛКТ(?:\s*\([^()]*\))?\s+ВНЧС/gi,'КТ ВНЧС')
+      .replace(/(КТ(?:\s*\([^()]*\))?\s+ВНЧС(?:\s*\([^()]*\))?)\s*\(КЛКТ(?:\s*\([^()]*\))?\)/gi,'$1')
+      .replace(/(отдела позвоночника)\s+соответствующего(?=$|[\s,;)])/gi,'$1')
+      .replace(/соответствующего\s+((?:шейного|грудного|поясничного|пояснично-крестцового|крестцового|копчикового)\s+отдела)/gi,'$1')
+      .replace(/(?:соответствующего|пораж[её]нного|беспокоящего) отдела позвоночника/gi,'позвоночника')
+      .replace(/позвоночника\s*\((?:пораж[её]нного|беспокоящего) отдела\)/gi,'позвоночника')
+      .replace(/\s*\([^()]*(?:уточнить|уточняется)[^()]*\)/gi,'')
+      .replace(/\s+(?:пораж[её]нного|пораж[её]нной)\s+(?:отдела|сегмента|области|органа|кости)/gi,'')
+      .replace(/^биопсия\s+органа$/i,'Биопсия')
+      .replace(/\s+/g,' ').trim();
+    if(text.indexOf('(')!==-1)redundant.forEach(function(rule){text=text.replace(rule,'$1$2');});
+    if(/^Миссисипская шкала$/i.test(text))return 'Миссисипская шкала оценки симптомов ПТСР';
+    if(/^антитела к GAD$/i.test(text))return 'Антитела к GAD (глутаматдекарбоксилазе)';
+    if(/^ГСПГ$/i.test(text))return 'ГСПГ (глобулин, связывающий половые гормоны)';
+    if(/^агрегатограмма$/i.test(text))return 'Агрегатограмма (с индукторами: адреналин, ристомицин, АДФ, коллаген, серотонин)';
+    if(/^антифосфолипидные антитела$/i.test(text))return 'Антифосфолипидные антитела (к кардиолипину и β2-гликопротеину I, IgG и IgM)';
+    if(/^КСВП$/i.test(text))return 'КСВП (коротколатентные слуховые вызванные потенциалы)';
+    if(/^проба с неостигмином$/i.test(text))return 'Проба с неостигмином (при подозрении на миастению)';
+    if(/^ДНК-диагностика$/i.test(text))return 'Генетическое исследование (неврологическая панель)';
+    if(/^генетическое исследование \(DYT1/i.test(text))
+      return 'Генетическое исследование DYT1 (TOR1A) при подозрении на наследственную дистонию'+(/до 26 лет/i.test(text)?' с началом до 26 лет':'');
+    if(/^ЛПИ$/i.test(text))return 'ЛПИ (лодыжечно-плечевой индекс)';
+    if(/^Иммуноблот антинуклеарных антител$/i.test(text))
+      return 'Общий иммуноблот антинуклеарных антител (Sm, RNP/Sm, SS-A (60 кДа), SS-A (52 кДа), SS-B, Scl-70, PM-Scl, PCNA, CENP-B, dsDNA, Histone, Nucleosome, Rib P, AMA-M2, Jo-1)';
+    if(/^Разв[её]рнутая диагностика склеродермии IgG$/i.test(text))
+      return 'Развёрнутая диагностика склеродермии, IgG (иммуноблот антинуклеарных антител: анти-Scl-70, CENT-A, CENT-B, RP11, RP155, Fibrillarin, NOR90, Th/To, PM-Scl 100/75, Ku, PDGFR, Ro-52)';
+    if(/^ПЭТ-КТ$/i.test(text))return 'ПЭТ-КТ';
+    if(/^ТАБ щитовидной железы$/i.test(text))return 'ТАБ (тонкоигольная аспирационная биопсия) щитовидной железы';
+    if(/^IgA в крови$/i.test(text))return 'Иммуноглобулин A (IgA) в крови';
+    var original=norm(text);
+    if(/^(?:холтер(?:[- ]экг)?|суточное\s+мониторирование\s+ЭКГ(?:\s*\(Холтер(?:\s+ЭКГ)?\))?)$/i.test(text))return 'Суточное мониторирование ЭКГ (Холтер)';
     return text.replace(re,function(match,prefix,token){
+      if(/^Ig/i.test(token)&&!/^Ig/i.test(text))return match;
       var full=lookup[token.toLowerCase()];
       return original.indexOf(norm(full))>=0?match:prefix+token+' ('+full+')';
     });
   }
-  var api={explain:explain,names:names};
+  var api={capitalize:capitalize,explain:explain,names:names};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.StudyNames=api;
 })(typeof window!=='undefined'?window:globalThis);

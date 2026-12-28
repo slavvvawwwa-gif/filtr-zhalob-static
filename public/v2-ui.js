@@ -28,11 +28,13 @@
     var button=container.querySelector('#compare-v1');if(!button)return;
     button.addEventListener('click',function(){button.disabled=true;button.textContent='Сравниваю…';setTimeout(function(){
       var result=container.querySelector('#comparison-result');
-      try{var diff=compare();var names={directions:'направления',blocks:'разбор жалоб',complexes:'комплексы',questions:'уточнения',removed:'отсеянные жалобы',funnel:'счётчики',unknownTotal:'нераспознанные фразы'};
+      Promise.resolve().then(compare).then(function(diff){
+        var names={directions:'направления',blocks:'разбор жалоб',complexes:'комплексы',questions:'уточнения',removed:'отсеянные жалобы',funnel:'счётчики',unknownTotal:'нераспознанные фразы'};
         result.textContent=diff.equal?'Результаты v2 и v1 от 06.11.2026 совпадают: направления, оценки, обследования и уточнения.':'Есть различия: '+(diff.differences.map(function(k){return names[k]||k;}).join(', ')||'детали разбора')+'. Требуется проверка.';
         result.dataset.equal=diff.equal?'true':'false';
-      }catch(e){result.textContent='Не удалось выполнить сравнение: '+e.message;}
-      button.disabled=false;button.textContent='Сравнить с v1';
+      }).catch(function(e){result.textContent='Не удалось выполнить сравнение: '+e.message;}).then(function(){
+        button.disabled=false;button.textContent='Сравнить с v1';
+      });
     },0);});
   }
   root.V2UI={render:render,bind:bind};

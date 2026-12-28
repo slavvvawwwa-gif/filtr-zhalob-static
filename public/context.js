@@ -3,7 +3,7 @@
 var Language=typeof module!=='undefined'&&module.exports?require('./language'):root.Language;
 var Bindings=typeof module!=='undefined'&&module.exports?require('./episode-bindings'):root.EpisodeBindings;
 var template=typeof module!=='undefined'&&module.exports?require('./data/questionnaire'):root.QuestionnaireSchema,questionIndex=Object.create(null);
-(template||[]).forEach(function(r){var label=r.label.toLowerCase().replace(/\s+/g,' ').trim(),key=label.split(' ')[0];(questionIndex[key]||(questionIndex[key]=[])).push({label:label,row:r});});
+(template||[]).forEach(function(r){if(!r||typeof r.label!=='string')return;var label=r.label.toLowerCase().replace(/\s+/g,' ').trim(),key=label.split(' ')[0];(questionIndex[key]||(questionIndex[key]=[])).push({label:label,row:r});});
 function questionFor(seg){
  var value=seg.toLowerCase().replace(/\s+/g,' ').trim(),key=value.split(' ')[0],best=[],size=0;
  (questionIndex[key]||[]).forEach(function(x){if(value.indexOf(x.label)!==0||value.length>x.label.length&&/[а-яёa-z0-9]/i.test(value.charAt(x.label.length)))return;if(x.label.length>size){best=[];size=x.label.length;}if(x.label.length===size)best.push(x.row);});
@@ -64,9 +64,24 @@ function create(text,KB,notes,options){
   if(!sources.length)sources=Language.locate(text,seg).filter(function(s){return s.start!==null;});
   return sources.length?partialEpisodes.filter(function(e){return sources.every(function(s){return s.start>=e.start&&s.end<=e.end;});})[0]||null:null;
  }
+ function isSegmentForbidden(spec,text){
+  var rule=spec&&spec.segNot;if(!rule)return false;
+  if(typeof rule.source==='string'&&typeof rule.flags==='string')return new RegExp(rule.source,rule.flags.replace(/[gy]/g,'')).test(text);
+  return typeof rule.test==='function'?rule.test(text):false;
+ }
  function process(spec,seg,section,block,anchor){
   var key=spec.id+'|'+!!spec.family+'|'+block+'|'+section+'|'+seg+'|'+(anchor?anchor.start:'');
   if(cache[key])return cache[key];
+  // Polysemous disease words found in another system's symptom answer need
+  // explicit diagnosis language (or a matching question domain) before they
+  // can become a named diagnosis. This preserves symptom-level recognition.
+  if(spec.dx&&spec.ambiguousDx&&block!==spec.home){
+   var prompt=anchor&&anchor.source&&anchor.source.questionPrompt||'',nearby=anchor&&anchor.source&&anchor.source.nearbyText||'';
+   var evidenceText=seg+' '+nearby;
+   var explicitDiagnosis=/(?:\bдиагноз\b[^.;]{0,55}\bколит\b|\bколит\b[^.;]{0,55}\b(?:диагноз|мне\s+ставил|врач\s+ставил|у\s+меня)\b|\b(?:мне|врач)\s+(?:поставил|установил|диагностировал)[^.;]{0,55}\bколит\b|\bболею\s+колитом\b)/i.test(evidenceText);
+   var matchingPrompt=/(?:живот|кишеч|стул|дефекац|испражнен|колит|диагноз)/i.test(prompt);
+   if(!explicitDiagnosis&&!matchingPrompt)return cache[key]={fragments:[],mentions:[],original:seg,filtered:true,relations:[]};
+  }
   if(!hasCues)return {fragments:[seg],mentions:[],original:seg};
   var numeric=!!(spec.num||spec.isNum||/^num_/.test(spec.id));
   if(numeric&&spec.numOf){var parent=KB.SPECS.filter(function(s){return s.id===spec.numOf;})[0];if(parent)spec=Object.assign({},spec,{re:parent.re});}
@@ -81,7 +96,8 @@ function create(text,KB,notes,options){
   var scopeKey=seg+'|'+(anchor?anchor.start:'');
   var mentions=[];
   for(var sourceScope of (scopeCache[scopeKey]||(scopeCache[scopeKey]=sourceScopes(text,seg,anchor))))for(var part of assertionParts(sourceScope.text,spec)){
-   var clause=part.text,flags=spec.re.flags.replace(/[gy]/g,'')+'g',re=new RegExp(spec.re.source,flags),match,previousEnd=0;
+   var clause=part.text;if(isSegmentForbidden(spec,clause))continue;
+   var flags=spec.re.flags.replace(/[gy]/g,'')+'g',re=new RegExp(spec.re.source,flags),match,previousEnd=0;
    while((match=re.exec(clause))){
     var left=match.index,right=match.index+match[0].length;
     while(left<right&&!/[а-яёa-z0-9]/i.test(clause[left]))left++;
@@ -96,6 +112,7 @@ function create(text,KB,notes,options){
   // No character positions inside an inserted ICD expansion are invented.
   if(!mentions.length&&new RegExp(spec.re.source,spec.re.flags.replace(/[gy]/g,'')).test(KB.normalizeLay(seg))){
    for(var scopeSource of (scopeCache[scopeKey]||(scopeCache[scopeKey]=sourceScopes(text,seg,anchor))))for(var normalizedPart of assertionParts(scopeSource.text,spec)){
+    if(isSegmentForbidden(spec,normalizedPart.text))continue;
     var norm=KB.normalizeLay(normalizedPart.text),nr=new RegExp(spec.re.source,spec.re.flags.replace(/[gy]/g,'')+'g'),nm,decisions=[];
     var codes=/(^|[^A-Za-zА-Яа-яЁё0-9])([A-ZАВСЕНКМОРТХДГФЛ]\d{2}(?:[.,]\d{1,2})?)(?![0-9])/g,cm;
     while((cm=codes.exec(normalizedPart.text))){
@@ -174,12 +191,55 @@ function prepareNotes(KB,notes,Core){
   if(texts.length){var n=annotated;n.text=texts.join('; ');accepted.push(n);}
  });return {notes:accepted,reviews:reviews};
 }
-function cleanUnknown(prepared,reviews,text){
- if(!reviews.length)return;
+function cleanUnknown(prepared,reviews,text,questionRanges){
  prepared.blocks.forEach(function(b){b.unknown=b.unknown.filter(function(u){
+  var sourceSpans=Language.locate(text,u),locatable=sourceSpans.length>0&&sourceSpans.every(function(s){return s.start!==null&&s.end!==null;}),contextRanges=(questionRanges||[]).filter(function(r){return r.row&&r.row.answerContextOnly;});
+  if(locatable&&sourceSpans.every(function(s){
+   var covered=false;
+   for(var pos=s.start;pos<s.end;pos++){
+    if(contextRanges.some(function(r){return r.start<=pos&&r.end>=pos+1;})){covered=true;continue;}
+    if(/[\s·,;:|()\[\]{}–—-]/.test(text.charAt(pos)))continue;
+    return false;
+   }
+   return covered;
+  }))return false;
+  var contextTokens=String(u).split(/[·\n;,]+/).map(function(part){return part.trim();}).filter(Boolean),tokenMapped=contextTokens.length>0&&contextTokens.every(function(token){var spans=Language.locate(text,token);return spans.length>0&&spans.every(function(s){return s.start!==null&&s.end!==null&&contextRanges.some(function(r){return r.start<=s.start&&r.end>=s.end;});});});
+  if(tokenMapped)return false;
+  if(!reviews.length)return true;
   if(!/^(?:боюсь|опасаюсь|страшусь|не\s+знаю|не\s+уверен[а]?|не\s+могу\s+(?:точно\s+)?сказать)[,.:]?$/i.test(u.trim()))return true;
-  var sources=Language.locate(text,u);return !sources.every(function(s){return s.start!==null&&reviews.some(function(r){return r.source.some(function(q){return q.origin==='questionnaire'&&q.start!==null&&q.start<=s.start&&q.end>=s.end;});});});
+  return !locatable||!sourceSpans.every(function(s){return reviews.some(function(r){return r.source.some(function(q){return q.origin==='questionnaire'&&q.start!==null&&q.start<=s.start&&q.end>=s.end;});});});
  });});
+}
+// Снимаем только непосредственно исправленную отметку до деления её на признаки.
+// Сохраняем длину строки для привязки к исходным ответам и комментариям.
+function correctedAnswers(text){
+ function blank(value){return value.replace(/[^\r\n]/g,' ');}
+ var mistake=/^(?:я\s+)?(?:перепутал[аи]?|(?:отметил[аи]?|выбрал[аи]?|поставил[аи]?\s+галочку)\s+(?:по\s+ошибке|ошибочно|не\s+туда|случайно)|(?:ошибочно|неправильно|по\s+ошибке)\s+(?:выбрал[аи]?|отметил[аи]?))(?=$|[\s,–—-])/i;
+ var relative=/^(?:уточняю,?\s+)?это\s+был[аои]?\s+у\s+(?:брата|сестры|мамы|папы|отца|матери|сына|дочери),?\s+(?:я\s+)?(?:отметил[аи]?|выбрал[аи]?)\s+по\s+ошибке\s*$/i;
+ return text.replace(/[^.:;!?\n]+/g,function(segment,start){
+  var next=text.slice(start+segment.length,start+segment.length+200).match(/^[.!;][ \t]*(?:\r?\n[ \t]*)?([^.:;!?\n]{1,160})/);
+  var comment=next?next[1].trim():'';
+  if(segment.length>120)return segment;
+  // Ручное исправление в одной строке относится к отметке перед тире.
+  // Если в ней несколько самостоятельных жалоб, оставляем их для обычного разбора.
+  if(/^\s*(?:тут|здесь|это)\s+(?:неправильно|ошибочно|по ошибке)\s+(?:выбрал[аи]?|отметил[аи]?)\s*$/i.test(segment))return blank(segment);
+  if(relative.test(segment.trim()) && /[.!;]\s*$/.test(text.slice(Math.max(0,start-12),start)))return blank(segment);
+  var mark=segment.search(/\s*[-–—,]\s*(?=(?:я\s+)?(?:отметил|выбрал|поставил|ошибочно|неправильно|по ошибке|перепутал))/i);
+  if(mark<0){
+    var inline=segment.match(/\s+(?:я\s+)?(?:выбрал[аи]?|отметил[аи]?)\s+(?:случайно|по ошибке|не туда)(?=,|$)/i);
+    if(inline)mark=inline.index;
+  }
+  if(mark>0&&mistake.test(segment.slice(mark).replace(/^[,–—\s-]+/,''))&&!/[,·•]/.test(segment.slice(0,mark))){
+    var end=segment.indexOf(',',mark+1);
+    return end<0?blank(segment):blank(segment.slice(0,end+1))+segment.slice(end+1);
+  }
+  if(!/[,·•]/.test(segment)&&(relative.test(comment)||mistake.test(comment.replace(/^(?:тут|здесь|это)\s+/i,''))))return blank(segment);
+  // Явный пересчёт того же объекта отменяет прежний количественный ответ.
+  if(/^(?:пересчитал[аи]?|перепроверил[аи]?)[, :–—-]+/i.test(comment)&&
+     /отсутству[а-яё]*\s+\d+[^,]{0,40}зуб/i.test(segment)&&
+     /отсутству[а-яё]*\s+(?:только\s+)?(?:\d+|одна|один|две|два|три|четыре)\s+(?:восьм[её]рк|зуб)/i.test(comment))return blank(segment);
+  return segment;
+ });
 }
 function clinicalText(text,reviews){
  if(!reviews.length)return text;
@@ -188,6 +248,6 @@ function clinicalText(text,reviews){
   for(var i=s.start;i<s.end;i++)if(chars[i]!=='\n'&&chars[i]!=='\r')chars[i]=' ';
  });});return chars.join('');
 }
-var api={clinicalText:clinicalText,create:create,cleanUnknown:cleanUnknown,prepareNotes:prepareNotes,episodes:episodes,classify:classify};
+var api={correctedAnswers:correctedAnswers,clinicalText:clinicalText,create:create,cleanUnknown:cleanUnknown,prepareNotes:prepareNotes,episodes:episodes,classify:classify};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.ComplaintContext=api;
 })(typeof window!=='undefined'?window:globalThis);

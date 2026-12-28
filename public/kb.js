@@ -207,12 +207,13 @@
   function normalizeColloquial(t) { return explainColloquial(t).normalized; }
   function normalizeLay(t) { var out = icdExpand(normalizeColloquial(t)); EUPH.forEach(function (r) { out = expand(out, r); }); return out; }
   // Презентация результата не меняет ключ нозологии, её критерии и обследования.
-  function nosoDisplayName(name, ids) {
+  function nosoDisplayName(name, ids, evidence) {
     var variants = (NOSO[name] || {}).displayBySigns || [];
     for (var i = 0; i < variants.length; i++) {
       var v = variants[i];
       if ((v.require || []).every(function(id){return ids.indexOf(id)>=0;}) &&
-          !(v.exclude || []).some(function(id){return ids.indexOf(id)>=0;})) return v.name;
+          !(v.exclude || []).some(function(id){return ids.indexOf(id)>=0;}) &&
+          (!v.term || v.term.test((Array.isArray(evidence)?evidence:[evidence||'']).join(' · ')))) return v.name;
     }
     return name;
   }

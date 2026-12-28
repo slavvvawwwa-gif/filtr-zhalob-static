@@ -34,6 +34,9 @@
     num_varico: function (m) { var g = DEG(m[1] || m[2]); return g >= 3 ? 'dx' : g ? 'susp' : null; },
     num_stone: function (m, seg) {
         if (/желчн|холецист|пузыр[а-яё]*\s+(?!мочев)/i.test(seg) && !/почк|мочеточ|мочев/i.test(seg)) return null;
+        var before = seg.slice(0, m.index), after = seg.slice(m.index + m[0].length);
+        var exclusion = /(?:^|\s)(?:не\s+(?:выявлен|обнаружен|найден|подтвержд[её]н|визуализируется)|исключ[её]н|вышел|удал[её]н)[а-яё]*$/i;
+        if (exclusion.test(before.trim()) || exclusion.test((after.match(/^[\s—,:-]*((?:не\s+)?[а-яё]+)/i) || [])[1] || '')) return null;
         var v = NUM(m[1]) * (/см/i.test(m[2]) ? 10 : 1);
         return v >= 5 ? 'dx' : 'susp';
       },
@@ -48,7 +51,7 @@
         if (h) return v >= 100 && v < 150 ? 'dx' : v >= 150 && v < 230 ? 'norm' : null;
         return v >= 25 && v < 45 ? 'dx' : v >= 45 && v < 250 ? 'norm' : null;
       },
-    num_bmi: function (m) { var v = NUM(m[1]); return v >= 40 ? 'dx' : v >= 30 ? 'susp' : v >= 18.5 ? 'norm' : v >= 10 ? 'under' : null; },
+    num_bmi: function (m) { var v = NUM(m[1]); return v >= 40 ? 'dx' : v >= 30 ? 'susp' : v > 17 ? 'norm' : v >= 10 ? 'under' : null; },
     num_db: function (m) { var v = +m[1]; return v >= 41 ? 'dx' : v >= 26 ? 'susp' : 'norm'; },
     num_whisper: function (m) { var v = NUM(m[1]); return v <= 2 ? 'dx' : v <= 5 ? 'susp' : 'norm'; },
     num_acuity: function (m, seg) {

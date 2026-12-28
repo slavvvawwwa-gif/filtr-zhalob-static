@@ -3,6 +3,7 @@
   var schema=typeof module!=='undefined'&&module.exports?require('./data/questionnaire'):root.QuestionnaireSchema;
   var labels=[],seen={};
   (schema||[]).forEach(function(row){
+    if(!row||typeof row.label!=='string')return;
     var label=row.label.trim();
     if(label.length<8 || seen[label])return;
     seen[label]=true;
@@ -23,6 +24,9 @@
             while((m=entry.re.exec(raw))){
               var before=raw[m.index-1]||'',after=raw[m.index+m[0].length]||'';
               if(/[а-яёa-z0-9]/i.test(before)||/[а-яёa-z0-9]/i.test(after))continue;
+              // A familiar label inside prose is not a new questionnaire answer.
+              var prefix=raw.slice(0,m.index).split(/[\n·;]/).pop();
+              if(!/^\s*(?:[-—•]\s*)?$/.test(prefix))continue;
               group.hits.push({id:'answer-'+(range.start+m.index),start:range.start+m.index,
                 labelEnd:range.start+m.index+m[0].length,label:entry.row.label,
                 questionId:entry.row.questionId,sourceSection:key});

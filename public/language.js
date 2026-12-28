@@ -42,7 +42,7 @@
         var facts=readContext(it),id='claim-'+(++next),subject=it.family?'relative':'patient';
         it.contextFacts=copy(facts);it.recordId=id;
         var units=(it.units||[]).map(function(u,unitIndex){
-          var unitText=u.t.join(' · '),f=readContext({id:it.id,spec:it.spec,family:it.family,text:unitText,hasCx:u.s==='cx',hasHx:u.s==='hx',sectionContext:u.sectionContext,contextRelations:u.contextRelations});
+          var unitText=u.t.join(' · '),f=readContext({id:it.id,spec:it.spec,family:it.family,text:unitText,assertionTexts:u.t,units:[u],hasCx:u.s==='cx',hasHx:u.s==='hx',sectionContext:u.sectionContext,contextRelations:u.contextRelations});
           u.contextFacts=copy(f);
           var context=describe(f,subject);context.facts=u.contextFacts;temporalEvidence(text,f,context);
           return {contextExclusions:u.contextExclusions||[],uncertainComments:u.uncertainComments||[],commentFacts:u.commentFacts||[],answer:u.answer||null,sourceSection:u.sourceSection||null,sectionEvidence:u.sectionEvidence||[],id:id+'-unit-'+(unitIndex+1),questionId:(u.spans||[]).map(function(e){return e.source.questionId;}).filter(Boolean)[0]||u.question&&u.question.questionId||null,questionCandidates:u.question?u.question.candidates:[],question:u.question||null,boundary:(u.spans||[]).some(function(e){return e.source.questionId;})?'questionnaire-field':'text-export-inferred',section:u.s,text:unitText,context:context,source:u.t.map(function(t){var exact=unitSources(u,t);return exact.length?exact:locate(text,t);})};
@@ -69,7 +69,7 @@
       (b.unknown||[]).forEach(function(t){records.push({id:'claim-'+(++next),kind:'unknown',conceptId:null,label:'Не распознано',home:b.id,
         subject:'uncertain',polarity:'uncertain',original:t,normalized:t,source:locate(text,t),context:{time:'unspecified',frequency:'unspecified',uncertainty:['Недостаточно данных для автоматического сопоставления.']},units:[],method:'unrecognized'});});
     });
-    return {schemaVersion:1,extractor:'compatibility-v1',records:records,finish:function(){links.forEach(function(link){var it=link.item;link.record.decisions={temporality:Temporal.state(it.contextFacts),actuality:copy(it.s1),significance:copy(it.s2),synthesis:copy(it.s4)};});}};
+    return {schemaVersion:1,extractor:'compatibility-v1',records:records,finish:function(){links.forEach(function(link){var it=link.item,record=link.record;record.decisions={temporality:Temporal.state(it.contextFacts),actuality:copy(it.s1),significance:copy(it.s2),synthesis:copy(it.s4)};if((it.spec.dx||it.spec.noso)&&it.s1&&it.s1.doubt){record.polarity='uncertain';record.assertion='uncertain';record.reason=it.s1.why;if(record.context&&record.context.uncertainty.indexOf(it.s1.why)<0)record.context.uncertainty.push(it.s1.why);}});}};
   }
   var api={attach:attach,locate:locate};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.Language=api;

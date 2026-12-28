@@ -1702,7 +1702,7 @@
   // («ЭЭГ (в т.ч. с депривацией сна)» и «ЭЭГ — при наличии приступов», «ЭГДС» и «ФГДС по показаниям»):
   // перечни через запятую разбиваются, у каждого обследования выделяется основа (без уточнений, с учётом синонимов),
   // одинаковые основы сливаются в одну строку, уточнения сохраняются в скобках.
-  var TEST_SYN = [[new RegExp("(?<![а-яё])фгдс(?![а-яё])", "i"), 'ЭГДС'], [new RegExp("(?<![а-яё])экг\\s+в\\s+12\\s+отведениях", "i"), 'ЭКГ (в 12 отведениях)'], [/биохимическ[а-яё]*\s+анализ\s+крови/i, 'биохимия крови'], [/холтеровск[а-яё]*\s+мониторировани[а-яё]*(\s+экг)?/i, 'суточное мониторирование ЭКГ (Холтер)']];
+  var TEST_SYN = [[/(?<![а-яё])фгдс(?![а-яё])/i, 'ЭГДС'], [/(?<![а-яё])экг\s+в\s+12\s+отведениях/i, 'ЭКГ (в 12 отведениях)'], [/биохимическ[а-яё]*\s+анализ\s+крови/i, 'биохимия крови'], [/холтеровск[а-яё]*\s+мониторировани[а-яё]*(\s+экг)?/i, 'суточное мониторирование ЭКГ (Холтер)']];
   function splitTop(t, sep) {
     var out = [], d = 0, cur = '', colon = false;
     for (var i = 0; i < t.length; i++) {
@@ -1807,5 +1807,5 @@
     return res;
   }
   var Engine = { run: run, parse: parse, segment: segment, fixTypos: fixTypos, dedupeTests: dedupeTests, nosoTests: nosoTests };
-  if (typeof module !== 'undefined' && module.exports) module.exports = Engine; else root.Engine = Engine;
+  if (typeof module !== 'undefined' && module.exports) module.exports = Engine; else root.LegacyEngine = Engine;
 })(typeof window !== 'undefined' ? window : globalThis);

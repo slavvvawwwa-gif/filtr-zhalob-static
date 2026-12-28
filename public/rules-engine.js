@@ -2,21 +2,30 @@
  * Работает полностью локально, без сети. Экспортирует run(text, KB).
  */
 (function (root) {
+  var Strength=typeof module!=='undefined'&&module.exports?require('./evidence-strength'):root.EvidenceStrength;
   var Temporal=typeof module!=='undefined'&&module.exports?require('./temporal'):root.TemporalContext;
   var Answers=typeof module!=='undefined'&&module.exports?require('./answer-context'):root.AnswerContext;
   var Bindings=typeof module!=='undefined'&&module.exports?require('./episode-bindings'):root.EpisodeBindings;
-  var PAST = /(^|\s)(ранее|отмечал(?!ю)|было|были|болел|в детстве|давно|в\s+\d+(\s*[-–]\s*\d+)?\s+(год|лет)|в\s+(19|20)\d\d(?!\d)(\s*(г|года?)(?![а-яё]))?|в\s+(подростковом|юношеском|школьном)\s+возрасте|в\s+юности|в\s+молодости|в\s+школе)/i; // «в 2021 г» — прошлое; «с 2021» — нет
+  var PAST = /(^|\s)(ранее|раньше|отмечал(?!ю)|был(?:а|о|и)?|было|были|болел|в детстве|давно|в\s+\d+(\s*[-–]\s*\d+)?\s+(год|лет)|в\s+(19|20)\d\d(?!\d)(\s*(г|года?)(?![а-яё]))?|в\s+(подростковом|юношеском|школьном)\s+возрасте|в\s+юности|в\s+молодости|в\s+школе)/i; // «в 2021 г» — прошлое; «с 2021» — нет
   var CURRENT = /(отмечаю|беспоко(?:ит|ят)|бывает|часто|постоянно|иногда|недел[юи]\s+назад|последний|сейчас|в настоящее время|усилил|за последнее время|испытываю|присутству|стал\s)/i;
   var VERY_RARE = /крайне\s+редко/i;
   // Повторяемость в ответах анкеты: отменяет вывод «однократно».
-  var REPEAT = /(^|[^а-яё])(часто|иногда|редко|изредка|регулярн[а-яё]*|постоянн[а-яё]*|всегда|ежедневн[а-яё]*|периодическ[а-яё]*|бывает|бывают|пару\s+раз|несколько\s+раз|неоднократн[а-яё]*)(?![а-яё])|(^|[^0-9])([2-9]|\d{2,})\s*-?х?\s*раз/i;
+  var REPEAT = /(^|[^а-яё])(часто|иногда|редко|изредка|регулярн[а-яё]*|постоянн[а-яё]*|всегда|ежедневн[а-яё]*|периодическ[а-яё]*|бывает|бывают|пару\s+раз|несколько\s+раз|неоднократн[а-яё]*)(?![а-яё])|(^|[^0-9])([2-9]|\d{2,})\s*-?х?\s*раз|(?:примерно|около)\s*(?:[2-9]|\d{2,})(?=\s*(?:[,.;]|$))/i;
   // Значимы даже однократно (решение эксперта 11.10.2026): синдром Рейно, онемение / слабость половины тела, кровотечения, обмороки.
-  var CUR_TEXT = '', KB_LISTS = null, ICD_EXPAND = null, ALL_ITEMS = []; // ALL_ITEMS — все проявления анкеты (жалоба из картины может уйти в другое направление)
+  var CUR_TEXT = '', KB_LISTS = null, ACTIVE_KB = null, ICD_EXPAND = null, QUESTIONNAIRE_SCHEMA = [], ALL_ITEMS = []; // ALL_ITEMS — все проявления анкеты (жалоба из картины может уйти в другое направление)
   // Текст жалобы для правил — с расшифровкой кодов МКБ-10 (KB.icdExpand): код оценивается как его название словами.
   // Показывается врачу по-прежнему дословный текст анкеты (it.texts).
   function icdX(t) { return ICD_EXPAND ? ICD_EXPAND(t) : t; } // текст анкеты текущего разбора — для условий «значимо однократно, если нет объяснения»
   var ONCE_SIGNIFICANT = ['raynaud', 'numb', 'paresis', 'hemorrhoids', 'hematuria', 'hemoptysis', 'gi_blood', 'syncope']; // по умолчанию; рабочее значение — из данных (KB.LISTS, data/misc.js)
-  var RARE = /(^|\s)редко/i;
+  // Low-frequency wording used by clients is broader than the literal «редко».
+  // Remove explicit negation and let explicit frequent/persistent wording win
+  // when both descriptions occur in the same answer.
+  var RARE = /(^|\s)редко|изредка|не\s+(?:очень\s+)?часто|нечасто|от\s+случая\s+к\s+случаю|время\s+от\s+времени|раз\s+в\s+(?:несколько|[2-9]\d*(?:\s*[-–—]\s*\d+)?)\s+месяц[а-яё]*/i;
+  var FREQUENT = /(?:^|\s)(?:часто|постоянн[а-яё]*|ежедневн[а-яё]*|всегда|кажд[а-яё]*\s+(?:день|недел|месяц))(?:$|\s)/i;
+  function rareFrequency(text) {
+    var t=String(text||'').toLowerCase().replace(/ё/g,'е').replace(/не\s+редко|не\s+(?:очень\s+)?часто|нечасто/gi,' ');
+    return RARE.test(t)&&!FREQUENT.test(t);
+  }
   var DYSFUNCTION = /месяц|госпитал|лежал|ограничени|нарушени|держалась/i;
   // Однократность, разрешение, объяснимая причина, отрицание.
   // «Больше не повторялось» — пациент сам закрывает эпизод: красный флаг не выше сомнительного (решение эксперта 11.10.2026).
@@ -30,7 +39,7 @@
   }
   var ONCE = /больше\s+не\s+(повтор|было|возника|случал)|не\s+повтор(ял|ял[ао]сь|яется)|однократн|единичн|однажды|разов(о|ый|ая|ое)|(^|[^а-яё0-9])(один|1)\s+раз(?![а-яё])(?!\s+в\s)/i;
   // Прошло или не беспокоит: в том числе «ничего не болит», «никак не мешает», «срослось без последствий».
-  var RESOLVED = /(сейчас|уже|больше)\s+(этого|такого)\s+(нет|не\s+бывает)|(сейчас|больше|давно|уже)\s+не\s+(беспоко|болит|болят|отмеча)|прош(ло|ла|ли)(\s+(сам|после|без|бесследно)|\s*$|[,.;])|вылечил|излечен|ничего\s+не\s+(болит|беспоко)|никак\s+не\s+(мешает|беспоко|ограничива)|ничем\s+не\s+(мешает|беспоко)|без\s+(каких[\s-]*(либо|то)\s+)?последстви|(зажил|сросл)[а-яё]*\s+(без\s+последствий|нормально|хорошо|правильно)|жалоб\s+(сейчас\s+)?нет|(сейчас|в\s+настоящее\s+время|на\s+данный\s+момент)\s+(нет|отсутству)/i;
+  var RESOLVED = /(сейчас|уже|больше)\s+(этого|такого)\s+(нет|не\s+бывает)|(сейчас|больше|давно|уже)\s+не\s+(беспоко|болит|болят|отмеча|наблюда|появля|возника|повторя|обостря)|(?:обострени|рецидив|проявлен)[а-яё]*\s+не\s+было|прош(ло|ла|ли)(\s+(сам|после|без|бесследно)|\s*$|[,.;])|вылечил|излечен|ничего\s+не\s+(болит|беспоко)|никак\s+не\s+(мешает|беспоко|ограничива)|ничем\s+не\s+(мешает|беспоко)|без\s+(каких[\s-]*(либо|то)\s+)?последстви|(зажил|сросл)[а-яё]*\s+(без\s+последствий|нормально|хорошо|правильно)|жалоб\s+(сейчас\s+)?нет|(сейчас|в\s+настоящее\s+время|на\s+данный\s+момент)\s+(нет|отсутству)/i;
   // Последний эпизод год и более назад (риск 4, 12.10.2026): «последний раз 3 года назад», «последний раз в 2022 году», «в 22 году».
   var LAST_LONG = /последн[а-яё]*\s+(раз|эпизод|приступ|обострени)[а-яё]*\s+(был[аио]?\s+)?((\d+|два|три|четыре|пять|несколько|пару|много)\s*(года?|лет)|полгода|год)\s+назад|последн[а-яё]*\s+(раз|эпизод|приступ|обострени)[а-яё]*\s+(был[аио]?\s+)?в\s+((19|20)?\d\d)\s*(г|год)/i;
   RESOLVED = anyOf(RESOLVED, { test: function (t) {
@@ -43,15 +52,15 @@
   // Сохраняющиеся последствия: однократное событие нельзя закрыть, если остался след.
   var RESIDUAL = /(^|\s)стал[аи]?\s|с\s+тех\s+пор|остал[аиоя]?с[ья]|дефект|вмятин|деформаци|рубец|шрам|до\s+сих\s+пор|сохраня[ею]тся|не\s+прош(ло|ла|ли)|хромот|ограничени/i;
   RESIDUAL = anyOf(RESIDUAL, notAfter(/последстви/i, /без\s(?:каких[\s-]*(?:либо|то)\s)?$/i)); // «без последствий» — не след (без lookbehind, дефект D3)
-  var RECUR = /несколько\s+раз|неоднократн|регулярн|(^|\s)часто|постоянно|раз\s+в\s+(день|недел|месяц|год)|\d+\s*[-–]\s*\d+\s+раз/i;
+  var RECUR = /несколько\s+раз|неоднократн|регулярн|(^|\s)часто|постоянно|раз\s+в\s+(день|недел|месяц|год)|\d+\s*[-–]\s*\d+\s+раз|(?:примерно|около)\s*(?:[2-9]|\d{2,})(?=\s*(?:[,.;]|$))/i;
   RECUR = anyOf(RECUR, notAfter(/(^|[^а-яё])повтор(яется|яются|ялось|ялись|ялся|ялась|яющ)/i, /не\s$/i, 1)); // «не повторялось» — не повторяемость
   var NEG_BEFORE = /(^|[\s,(])(не|нет|ни|без|отрица[а-яё]*|отсутству[а-яё]*)[\s:«"“]+([а-яё]+[\s«"“]+){0,2}$/i;
-  var NEG_AFTER = /^[а-яё]*[\s»"”]*[-–—:]?\s*(?:(?:сердц[а-яё]*|в\s+работе\s+сердц[а-яё]*)\s+)?(нет|не\s+(беспоко[а-яё]*|отмеча[а-яё]*|было|наблюда[а-яё]*|падал|терял|случал|возника|замеча|испытыва|страда|болел|диагностир|выявля|обнаружива)|отсутству|отрица)/i;
+  var NEG_AFTER = /^[а-яё]*[\s»"”]*(?:без\s+(?:причин[аы]?|повод[аы]?)[\s»"”]*)?[-–—:]?\s*(?:(?:сердц[а-яё]*|в\s+работе\s+сердц[а-яё]*)\s+)?(нет|не\s+(беспоко[а-яё]*|отмеча[а-яё]*|было|наблюда[а-яё]*|падал|терял|случал|возника|замеча|видел|быва|встреча|появля|испытыва|страда|болел|диагностир|выявля|обнаружива)|отсутству|отрица)/i;
   // Фразы о течении, частоте и давности, относящиеся к предыдущей жалобе.
   var ATTACH_ANY = /повтор|регулярн|постоянн|периодическ|часто|редко|раз\s+в\s|с\s+тех\s+пор|до\s+сих\s+пор|больше\s+не|сейчас|прош(ло|ла|ли)|беспоко|причин|после\s+этого|с\s+того/i;
   // Решение эксперта 12.10.2026: нераспознанная фраза с частотой, длительностью, повторяемостью, количеством или давностью
   // («За последний год было несколько раз») — контекст предыдущей фразы, а не новая жалоба: прикрепляется к ней.
-  var CTX_ATTACH = /(^|[^а-яё])(раз[а]?|разу)([^а-яё]|$)|однажды|единожды|впервые|несколько|многократн|не\s*однократн|пару|\d+\s*(раз|р\.|дн|сут|час|мин|недел|месяц|мес\.|год|лет|г\.)|(^|[^а-яё])(за|в\s+течени[ея]|на\s+протяжении|последн[а-яё]*|прошл[а-яё]*|кажды[а-яё]*|ежедневн|еженедельн|ежемесячн|ежегодн|около|примерно|почти|уже|давно|недавно|с\s+детства|с\s+\d{4}|в\s+\d{4}|до\s+\d+|по\s+(утрам|вечерам|ночам|выходным))([^а-яё]|$)|(^|[^а-яё])(год[а-яё]*|лет|месяц[а-яё]*|недел[ьиюя][а-яё]*|дн[яеи][а-яё]*|сутк[а-яё]*|час[а-яё]*|минут[а-яё]*|ночь[юи]?|ночам|утр[оа]м?|вечер[а-яё]*)([^а-яё]|$)|длит|длил|продолжа|сезонн|весн|осен|летом|зимой/i;
+  var CTX_ATTACH = /(^|[^а-яё])(раз[а]?|разу)([^а-яё]|$)|однажды|единожды|впервые|несколько|многократн|не\s*однократн|пару|пульсир|где-то\s+на\s+(?:\d+|шест[а-яё]*|сем[а-яё]*|восем[а-яё]*|девят[а-яё]*)\s+из\s+(?:10|десяти)|\d+\s*(раз|р\.|дн|сут|час|мин|недел|месяц|мес\.|год|лет|г\.)|(^|[^а-яё])(за|в\s+течени[ея]|на\s+протяжении|последн[а-яё]*|прошл[а-яё]*|кажды[а-яё]*|ежедневн|еженедельн|ежемесячн|ежегодн|около|примерно|почти|уже|давно|недавно|с\s+детства|с\s+\d{4}|в\s+\d{4}|до\s+\d+|по\s+(утрам|вечерам|ночам|выходным))([^а-яё]|$)|(^|[^а-яё])(год[а-яё]*|лет|месяц[а-яё]*|недел[ьиюя][а-яё]*|дн[яеи][а-яё]*|сутк[а-яё]*|час[а-яё]*|минут[а-яё]*|ночь[юи]?|ночам|утр[оа]м?|вечер[а-яё]*)([^а-яё]|$)|длит|длил|продолжа|сезонн|весн|осен|летом|зимой/i;
   var RELATIVE_ONLY = /^(у\s+)?(пра)?(бабушк[аеи]|дедушк[аеи]|дед[а]?|бабул[яи]|тет[яи]|тёт[яи]|дяд[яи]|мам[аеы]|пап[аеы]|отец|отц[аеу]|мать|матер[иь]|брат[а]?|сестр[аы]|родител[иья]|двоюродн[а-яё]*\s+[а-яё]+)([,\s]+(и\s+)?(пра)?(бабушк[аеи]|дедушк[аеи]|тет[яи]|дяд[яи]|мам[аеы]|пап[аеы]|отец|мать|брат[а]?|сестр[аы]))*[.,!]?$/i;
   var ANSWER_ONLY = /^(было\s+(\d+|пару|несколько|один|много)\s+раз[а]?|(\d+|пару|несколько)\s+раз[а]?\s+было|часто|чато|иногда|иногдв|иногдп|редко|очень\s+редко|всегда|почти\s+всегда|да|было|возможно|присутствует|один\s+раз|1\s+раз|пару\s+раз(\s+было)?|\d+\s+раз[а]?(\s+было)?|раз\s+в\s+(день|неделю|месяц|год)|ежедневно|постоянно|периодически|время\s+от\s+времени)[.,!]?$/i;
   var ATTACH_START = /^(нет\s+в\s|перед\s|связываю|связан[оа]?\s+с|скорее\s+всего|видимо|наверное|очень\s|вс[её]\s+чаще|пару\s+раз|да,?\s|меньше\s+\d|больше\s+\d|нет\s+обострен|(январ|феврал|март|апрел|ма[йя]|июн|июл|август|сентябр|октябр|ноябр|декабр)[а-яё]*\s+\d{4}|цитрус|кофе|жирн|остр[а-яё]+\s+(пищ|ед)|дома\s|стал[аио]?\s|был[аио]?\s|может\s+быть|проявлени|когда\s|изредка|вроде|не\s+совсем|тогда\s|(месяц|недел|год|день|дня|дней)[а-яё]*\s+назад|иногда|часто|редко|крайне|постоянно|внезапн|жгуч|после|при\s|в\s|во\s|на\s|до\s|если|чаще|обычно|раз\s|длительн|ощущени|не\s|две|три|один|одна|\d|(боль\s+)?(усилива|ослабева|уменьша|проходит|возника|появля|провоцир|отда[её]т|иррадиир|сопровожда|длится|бывает|случается|время\s+от\s+времени)|отравлени|на\s+фоне|за\s+грудиной|с\s+(левой|правой)\s+сторон|слева|справа|колющ|давящ|ноющ|тупая|острая|сжимающ)/i;
@@ -78,10 +87,23 @@
   // Разбивает поток ответов анкеты на фразы: новая фраза начинается с заглавной буквы перед строчной.
   function segment(content, free) {
     var t = norm(content), quotedAbsence = [];
+    var protectedEponyms=[];
+    t=t.replace(/м[эе]лл?ори\s*[-–—]\s*вейс[с]?[а-яё]*/gi,function(value){protectedEponyms.push(value);return '__clinical_eponym_'+(protectedEponyms.length-1)+'__';});
     // Не разрываем «перечень жалоб» внутри явно отрицаемой цитаты: отрицание стоит после её закрытия.
     t = t.replace(/«[^»]*»(?=\s*(отсутству|нет|не\s+беспоко))|“[^”]*”(?=\s*(отсутству|нет|не\s+беспоко))|"[^"]*"(?=\s*(отсутству|нет|не\s+беспоко))/gi, function(q) {
       quotedAbsence.push(q); return '__quoted_absence_' + (quotedAbsence.length - 1) + '__';
     });
+    // A semicolon marks a clause boundary in checkbox comments too; otherwise
+    // unrelated past facts in one answer inherit each other's symptoms and timing.
+    t = t.replace(/;\s*/g, '\n');
+    // После отрицания потери сознания следующий рассказ может описывать другой эпизод.
+    t = t.replace(/(сознание[^.!?\n]{0,28}не\s+теря[а-яё]*[.!?])\s+(?=(?:а\s+)?(?:один|два|три|четыре|\d+)\s+раз)/gi,'$1\n');
+    // Сокращение из заглавных букв также начинает новый ответ после точки.
+    t = t.replace(/([.!?])[^\S\n]+(?=[А-ЯЁ]{2,9}(?:[-–— ]+\d+)?\s*(?:[-–—:,]|(?:да|нет)(?![а-яё])|$))/g,'$1\n');
+    // QuestionStar flattens an answer and its free-text comment with a middle dot
+    // (for example, "Задержка яичек · в 6 лет ..."). Keep that structural
+    // boundary in every block; answer ownership still links the fragments.
+    t = t.replace(/\s*[·•]\s*/g, '\n');
     // Числовой хвост после запятой («плохое зрение, где-то -7», «сахар, примерно 14») остаётся в той же фразе.
     if (free) t = t.replace(/[.;!?]+(\s+|$)|\s*[•·▪–—-]\s+(?!\d)|,\s+(?!(?:(?:где-то|где\s+то|примерно|около|почти|порядка|до|по|приблизительно|вроде)\s+)?(?:[-−–+]\s*)?\d|(?:где-то|примерно|около|почти)?\s*(?:минус|плюс)\s)|\s+и\s+(?=[а-яё]+\s)/g, '\n');
     // Однословная самостоятельная жалоба после «и» — отдельная единица, как после запятой.
@@ -95,7 +117,7 @@
         });
         return acc;
       }, [])
-      .map(function (s) { return s.replace(/__quoted_absence_(\d+)__/g, function(m,n){return quotedAbsence[+n];}).replace(/^[\s,.;:–-]+|[\s,;:]+$/g, '').trim(); })
+      .map(function (s) { return s.replace(/__quoted_absence_(\d+)__/g, function(m,n){return quotedAbsence[+n];}).replace(/__clinical_eponym_(\d+)__/g,function(m,n){return protectedEponyms[+n];}).replace(/^[\s,.;:–-]+|[\s,;:]+$/g, '').trim(); })
       .filter(Boolean);
   }
 
@@ -135,7 +157,7 @@
       if (MEASURE.test(line)) { cur = { block: get(null, 'Объективные данные'), section: 'cx', obj: true }; append(line.replace(/:\s*(\S)/, function (m, c) { return ': ' + c.toLowerCase(); })); return; }
       var m = line.match(/^([^:]{2,60}):\s*(.*)$/);
       // Отрицание перед двоеточием — часть высказывания, а не название системы.
-      if (m && /^(отрица[а-яё]*|отсутству[а-яё]*|не\s+беспокоит)$/i.test(m[1].trim())) m = null;
+      if (m && (/^(отрица[а-яё]*|отсутству[а-яё]*|не\s+беспокоит)$/i.test(m[1].trim()) || /^у\s+/i.test(m[1].trim()) && FAMILY.test(m[1]))) m = null;
       // Перенос строки внутри фразы (анкета из PDF): строка со строчной буквы без заголовка продолжает предыдущую.
       if (!m && cur && !cur.obj && /^[а-яё]/.test(line)) {
         var arr = cur.block[cur.section];
@@ -262,12 +284,18 @@
   }
   function fixTypos(KB, seg) {
     (KB.spellingRules || []).forEach(function (r) { seg = seg.replace(r[0], r[1]); });
-    return seg.replace(/[А-Яа-яЁё]+/g, function (w) { return fixWord(KB, w); });
+    return seg.replace(/[А-Яа-яЁё]+/g, function (w) {
+      // «Радикулярный» is a valid odontological adjective (e.g. radicular
+      // cyst). The approximate spell-corrector otherwise rewrites it as
+      // «радикулитный», creating a false spinal diagnosis/profile.
+      if (/^радикулярн[а-яё]*$/i.test(w)) return w;
+      return fixWord(KB, w);
+    });
   }
 
   // Наследственный анамнез: заболевание или жалоба относятся к родственнику, а не к пациенту.
   // Проверяется только фрагмент фразы (между знаками препинания), где найдено проявление.
-  var FAMILY = /(^|[^а-яё])у\s+(?:(?:близк|ближайш|кровн|родн|многих|некотор|обоих|всех|одн)[а-яё]*\s+)?(мам|матер|отц|пап|брат|сестр|бабушк|бабул|дедушк|деда|деду|родител|родн[ыо]|родственник|дяд|тёт|тет|сын|доч|двоюродн)[а-яё]*|(^|[^а-яё])(мама|мать|отец|папа|брат|сестра|бабушка|дедушка|дед|родители|родственники|дядя|тётя|тетя)\s+(\S+\s+){0,2}(болел|болеет|болеют|страдал|страдает|страдают|умер|скончал|перен[её]с|лечил|лечит|лечатся|состоит\s+на\s+учёте|состоит\s+на\s+учете)[а-яё]*|наследствен|(^|[^а-яё])в\s+(семье|роду)|по\s+(материнской|отцовской|маминой|папиной)\s+линии|по\s+линии\s+(матери|отца|мамы|папы)|семейн[а-яё]*\s+(анамнез|предрасположен)/i;
+  var FAMILY = /(^|[^а-яё])у\s+(?:(?:близк|ближайш|кровн|родн|многих|некотор|обоих|всех|одн)[а-яё]*\s+)?(мам|матер|отц|пап|брат|сестр|прабабушк|прадедушк|бабушк|бабул|дедушк|деда|деду|родител|родн[ыо]|родственник|дяд|тёт|тет|сын|доч|двоюродн)[а-яё]*|(^|[^а-яё])(мама|мать|отец|папа|брат|сестра|бабушка|дедушка|дед|родители|родственники|дядя|тётя|тетя)\s+(\S+\s+){0,2}(болел|болеет|болеют|страдал|страдает|страдают|умер|скончал|перен[её]с|лечил|лечит|лечатся|состоит\s+на\s+учёте|состоит\s+на\s+учете)[а-яё]*|наследствен|(^|[^а-яё])в\s+(семье|роду)|по\s+(материнской|отцовской|маминой|папиной)\s+линии|по\s+линии\s+(матери|отца|мамы|папы)|семейн[а-яё]*\s+(анамнез|предрасположен)/i;
   function clauseAt(seg, idx, len) {
     var st = Math.max(seg.lastIndexOf(',', idx), seg.lastIndexOf(';', idx), seg.lastIndexOf('.', idx), seg.lastIndexOf('·', idx)) + 1;
     var ends = [',', ';', '.', '·'].map(function (c) { var k = seg.indexOf(c, idx + len); return k < 0 ? seg.length : k; });
@@ -285,14 +313,19 @@
   var FAM_LEAD = /у\s+(?:\S+\s+)?(родственник|мам|матер|отц|пап|брат|сестр|бабушк|дедушк|деда|дяд|тёт|тет|родител)[а-яё]*\s*[,:\-–]\s*((был|есть|стоял|выставл)[а-яё]*\s+)?$/i;
   var FAM_TOO = /(мам|матер|отц|пап|брат|сестр|бабушк|дедушк|деда|дяд|тёт|тет|родител|родственник)[а-яё]*\s+(тоже|также)|(тоже|также)\s+(есть\s+)?у\s+(мам|матер|отц|пап|брат|сестр|бабушк|дедушк|деда|дяд|тёт|тет|родител|родственник)/i;
   var ME_TOO = /у\s+меня\s+(тоже|также|то\s+же\s+самое|аналогично)|и\s+у\s+меня(?![а-яё])|у\s+меня\s+и\s+у/i;
-  var OTHER_PERSON = /(^|[^а-яё])у\s+(?:\S+\s+)?(жен[аыеу]|муж[аеу]?|супруг[аиуе]?|друг[аеу]?|друзей|подруг[аиеу]|знаком[а-яё]*|коллег[аиеу]?|сосед[а-яё]*|ребён[а-яё]*|ребен[а-яё]*|дет[еяй][а-яё]*|сын[ау]?|дочер[иь]|дочк[аиеу])([^а-яё]|$)/i;
-  var FEAR_BEFORE = /((боюсь|опасаюсь|страшусь|переживаю|беспокоюсь)(\s+(за|что|из-за|по\s+поводу))?|(хочу|хотел[аи]?\s+бы|нужно|надо)\s+(проверить|исключить|обследоваться)(\s+на)?)\s+(\S+\s+){0,3}$/i;
+  var OTHER_PERSON = /(^|[^а-яё])у\s+(?:\S+\s+)?(жен[аыеу]|муж[аеу]?|супруг[аиуе]?|друг[аеу]?|друзей|подруг[аиеу]|знаком[а-яё]*|коллег[аиеу]?|сосед[а-яё]*|ребён[а-яё]*|ребен[а-яё]*|дет[еяй][а-яё]*|сын[ау]?|дочер[иь]|дочк[аиеу])([^а-яё]|$)|(?:^|[^а-яё])(?:этот|тот)\s+человек[а-яё]*|(?:^|[^а-яё])у\s+(?:него|неё|не[её]|них)(?=$|[^а-яё])/i;
+  // Страхи в свободных ответах часто разделены несколькими словами: «переживаю,
+  // что меня внезапно может схватить инсульт». Короткое окно в 3 слова теряло
+  // модальность, и страх превращался в названный диагноз.
+  var FEAR_BEFORE = /((боюсь|опасаюсь|страшусь|переживаю|беспокоюсь)(?:\s*[,—:]?\s*(за|что|из-за|по\s+поводу))?|(хочу|хотел[аи]?\s+бы|нужно|надо)\s+(проверить|исключить|обследоваться)(\s+на)?)\s+(\S+\s+){0,8}$/i;
   var NEG_RESULT = /^[\sA-Za-z0-9.]{0,6}[\s—:–-]*((антител[а-яё]*|анализ[а-яё]*|тест[а-яё]*|маркер[а-яё]*|пцр|результат[а-яё]*)\s*[—:–-]?\s*)?(отрицательн|не\s+обнаружен|не\s+выявлен)/i;
   function notMe(s, seg, mi, me, before, after) {
     // Explicit lifetime absence can follow the whole noun phrase, not just the matched root.
     if (/^[а-яё]*(?:\s+[а-яё-]+){0,3}\s+никогда\s+не\s+(?:было|бывало|возникало|наблюдалось)(?=$|[\s.!?])/i.test(after)) return 'признак прямо отрицается';
     if (OTHER_PERSON.test(clauseAt(seg, mi, me - mi)) && !ME_TOO.test(seg)) return 'о другом человеке';
-    if ((s.dx || s.noso) && FEAR_BEFORE.test(before)) return 'опасение, не диагноз';
+    var clause = (s.dx || s.noso) ? clauseAt(seg, mi, me - mi) : '';
+    var explicitDiagnosis = /(?:диагноз|диагностир|(?:врач|мне)\s+(?:поставил|установил|подтвердил)|подтвержд[её]н[а-яё]*|по\s+анализам|в\s+документ[а-яё]*)/i.test(clause);
+    if ((s.dx || s.noso) && !explicitDiagnosis && FEAR_BEFORE.test(before)) return 'опасение, не диагноз';
     if ((s.dx || s.noso) && NEG_RESULT.test(after)) return 'отрицательный результат обследования';
     return null;
   }
@@ -501,6 +534,22 @@
     return /^(я\s+)?отрица[а-яё]*\s*:?\s*[^,;.!?]*$/i.test(before.trim()) &&
       !/(^|\s)(но|зато|однако|а)\s/i.test(before);
   }
+  function negatedListBefore(before) {
+    var clause = before.split(/[.!?;:]/).pop();
+    if (/(^|\s)(но|однако|зато|сейчас|теперь|потом)\s/i.test(clause)) return false;
+    var m = /(?:^|[\s,(])(?:не\s+(?:был[оаи]?|наблюдал[а-яё]*|замечал[а-яё]*|отмечал[а-яё]*|испытывал[а-яё]*|беспокоил[а-яё]*)|нет|отсутству[а-яё]*|отрица[а-яё]*)\s+([^.!?;:]*)$/i.exec(clause);
+    if (!m || !/[а-яё]/i.test(m[1]) || /(^|\s)(но|однако|зато|сейчас|теперь|потом)\s/i.test(m[1])) return false;
+    return /^[\s,()«»"“”а-яё-]+$/i.test(m[1]);
+  }
+  function negatedListAfter(after) {
+    var clause = after.split(/[.!?;:]/)[0];
+    if (/(^|\s)(но|однако|зато|сейчас|теперь|потом)\s/i.test(clause)) return false;
+    var m = /[,\s]+(?:и\s+)?(?:нет|не\s+было|отсутству[а-яё]*|отрица[а-яё]*)\s*$/i.exec(clause);
+    if (!m || m.index > 70) return false;
+    var list = clause.slice(0, m.index);
+    if (!list || /(?:но|однако|зато|сейчас|теперь|потом)\s/i.test(list)) return false;
+    return /^[\s,()«»"“”а-яё-]+$/i.test(list);
+  }
   function negatedQuotedPhrase(before, after) {
     var close = before.lastIndexOf('«') > before.lastIndexOf('»') ? '»' :
       before.lastIndexOf('“') > before.lastIndexOf('”') ? '”' :
@@ -531,7 +580,16 @@
         var before = seg.slice(0, mi), after = seg.slice(me);
         // Исключение перед совпадением (spec.notBefore): «куриная слепота», «межпозвонковая грыжа», «жажда, пью много».
         if (s.notBefore && s.notBefore.test(before)) continue;
-        if (NEG_BEFORE.test(before) || NEG_AFTER.test(after) || negatedQuotedPhrase(before, after) || explicitDenial(before)) { out.negated = (out.negated || []).concat(s); if (!multi) { if (!KB.additiveRecognition) break; stopped = true; } continue; }
+        // «Диагноз у меня не нашли» — отрицательный результат, даже если между ними есть местоимение.
+        var negativeResult = s.dx && /^\s*(?:у\s+меня|мне)?\s*не\s+(?:нашли|обнаружили|выявили|подтвердили|ставили|диагностировали)(?![а-яё])/i.test(after);
+        // Орган после «темнело в глазах» относится к симптому, не к удалённому объекту.
+        if (s.id==='op_eye' && /(?:по)?темнел[а-яё]*\s+в\s+глаз|потемнени[а-яё]*\s+в\s+глаз|мутнел[а-яё]*\s+в\s+глаз/i.test(m[0])) continue;
+        // Страх будущего эпизода не доказывает, что эпизод уже был.
+        var anticipated = s.id === 'syncope' &&
+          /(?:а\s+вдруг|боюсь,?\s+что|опасаюсь,?\s+что|страх,?\s+что)\s+(?:я\s+)?(?:упаду\s+в|потеряю|будет|случится)\s*$/i.test(before);
+        var spasmOnly = s.id==='n_seiz' && /судорог[а-яё]*[^.;!?]{0,44}(?:икрах|икре|икроножных\s+мышцах)[^.;!?]{0,48}сознание\s+(?:при\s+этом\s+)?не\s+теряю/i.test(seg);
+        var negativeAnswer = /^\s*[-–—:]\s*(?:нет|отрицаю)\s*(?=$|[,.!?;])/i.test(after);
+        if (negativeResult || negativeAnswer || anticipated || spasmOnly || NEG_BEFORE.test(before) || NEG_AFTER.test(after) || negatedQuotedPhrase(before, after) || explicitDenial(before) || negatedListBefore(before) || negatedListAfter(after)) { out.negated = (out.negated || []).concat(s); if (!multi) { if (!KB.additiveRecognition) break; stopped = true; } continue; }
         // Не о пациенте (ложные срабатывания, 12.10.2026): другой человек («у жены», «у друга», «у ребёнка»), опасение или желание
         // проверить («боюсь инсульта»), отрицательный результат анализа («гепатит B — антитела отрицательные»).
         var nm = notMe(s, seg, mi, me, before, after);
@@ -692,8 +750,14 @@
           if (rawPos >= 0) {
             rawCursor = rawPos + x.length;
             source = { start: range.start + rawPos, end: range.start + rawCursor, quote: x, origin: 'questionnaire', sourceSection:range.sectionKey };
+            if(row && source.start>=row.start && source.end<=row.end){source.questionId=row.row.question_id;source.questionPrompt=row.row.questionText||'';}
+            // Keep a small window from the same answer/line so certainty or negation in
+            // the adjacent sentence is not lost when recognition splits it into claims.
+            var answerText=row&&source.start>=row.start&&source.end<=row.end?row.row.text:raw;
+            var answerBase=row&&source.start>=row.start&&source.end<=row.end?row.start:range.start;
+            var answerStart=source.start-answerBase, answerEnd=source.end-answerBase;
+            if(answerStart>=0&&answerEnd<=answerText.length) source.nearbyText=answerText.slice(Math.max(0,answerStart-140),Math.min(answerText.length,answerEnd+140));
             if(row && source.start>=row.start && source.end<=row.end){
-              source.questionId=row.row.question_id;
               var part=(row.row.parts||[]).find(function(part){
                 return source.start>=row.start+part.start && source.end<=row.start+part.end;
               });
@@ -734,8 +798,16 @@
           supportingInfo.push({type:'uncertain-comment',text:seg,label:'Неопределённое пояснение к ответу'});
           return;
         }
-        if(isComment && owned && /^нет[.!]?$/i.test(seg)){
-          owned.forEach(function(it){it.texts.push(seg);toUnit(it,seg);});
+        if(isComment && owned && /^нет[.!]?\s*·?$/i.test(seg.trim())){
+          owned.forEach(function(it){
+            it.texts.push(seg);toUnit(it,seg);
+            // In flattened multi-option answers, an explicit “Нет” can be
+            // attached to the option owner but land in a separate unit. Keep
+            // that unit negative too; otherwise the bare answer is re-read as
+            // a positive current assertion during stage 1.
+            (it.units||[]).filter(function(unit){return unit.answer&&unit.answer.id===currentBinding.id;})
+              .forEach(function(unit){unit.questionnaireAnswer='negative';});
+          });
           return;
         }
         if (/^нет$/i.test(seg)) { if (section === 'cx' && segs.length > 1) saidNo = true; return; }
@@ -763,7 +835,10 @@
         var matchingSeg = segDenied[idx] && !/^\s*(я\s+)?отрица/i.test(seg) ? 'Отрицаю: ' + seg : seg;
         var specs = last && ANSWER_ONLY.test(seg) ? [] : matchSpecs(KB, matchingSeg, section, block.free || /[,;]\s*[а-яё]/i.test(seg), segDenied[idx] ? null : ctx);
         if (specs.negated) specs.negated.forEach(function (s) { negated.push({ label: s.label, home: s.home, text: seg, why: s.negWhy }); });
-        if (!specs.length && specs.negated) return;
+        // Отрицательная отметка — самостоятельный ответ, а не комментарий к предыдущей жалобе.
+        if (!specs.length && (specs.negated || /^[^,;.!?]{1,90}\s*[-–—:]\s*(?:нет|отрицаю)\s*(?:[,;.!?]|$)/i.test(seg))) {
+          last=null;lastSet=[];uOpen=-1;return;
+        }
         if (specs.length) {
           // Более точное проявление вытесняет общее (например, «потеря сознания с судорогами» и «обмороки»).
           var sup = [].concat.apply([], specs.map(function (s) { return s.supersedes || []; }));
@@ -839,10 +914,18 @@
   function readContext(it) {
     var t = it.text, functionalText=Bindings.functionalText(it), pastT = it.hasCx && !it.hasHx ? t.replace(/(^|\s)отмечал[аи]?(?=\s)/gi,' ') : t;
     var past = PAST.test(pastT);
-    var facts = Temporal.apply(it,{dysfunction:DYSFUNCTION.test(t),past:past,current:CURRENT.test(t)||(it.hasCx&&!past),
+    // В анамнезе результат последнего исследования может описывать текущую находку.
+    var latestFinding = it.spec.numOf === 'num_stone' && !past &&
+      /(?:на|по)\s+последн(?:ем|ему)\s+(?:узи|кт|мрт|исследовани[ию])(?=$|[\s,:.])/i.test(t);
+    var facts = Temporal.apply(it,{dysfunction:DYSFUNCTION.test(t),past:past,current:CURRENT.test(t)||latestFinding||(it.hasCx&&!past),
       many:REPEAT.test(t)||RECUR.test(t),once:ONCE.test(t)&&!REPEAT.test(t),resolved:RESOLVED.test(t),
-      explained:t.match(EXPLAINED),residual:RESIDUAL.test(t),recurring:RECUR.test(t),rare:RARE.test(t),veryRare:VERY_RARE.test(t),functionalFlag:(FUNC_IDS.indexOf(it.id)>=0&&!EPISODIC.test(t)||FUNC_RE.test(functionalText)),persistentFlag:PERSIST_RE.test(t),dailyFrequency:/ежедневн|кажд[а-яё]*\s+(день|ночь)/i.test(t),namedEligible:namedEvidence(it)},{residual:RESIDUAL,dysfunction:DYSFUNCTION,resolved:RESOLVED});
+      explained:t.match(EXPLAINED),residual:RESIDUAL.test(t),recurring:RECUR.test(t),rare:rareFrequency(t),veryRare:VERY_RARE.test(t),functionalFlag:Strength.functional(functionalText),persistentFlag:PERSIST_RE.test(t),dailyFrequency:/ежедневн|кажд[а-яё]*\s+(день|ночь)/i.test(t),namedEligible:namedEvidence(it)},{residual:RESIDUAL,dysfunction:DYSFUNCTION,resolved:RESOLVED});
+    facts.latestFinding = latestFinding;
     if(it.sectionContext)Object.keys(it.sectionContext).forEach(function(key){facts[key]=it.sectionContext[key];});
+    if(it.agreed&&it.agreed.id==='remote-syncope-not-current'){
+      facts.current=false;facts.past=true;facts.resolved=true;
+      facts.temporal={status:'resolved',function:'unspecified',evidence:[{quote:t,ruleId:'remote-syncope-last-episode-years-ago'}],events:[]};
+    }
     // The existing local-note precedence must also be visible to temporal consumers,
     // not only to stage1. Never close a note that explicitly retains a consequence.
     if(it.notes && it.notes.length){
@@ -857,6 +940,20 @@
 
   // Этап 1. Актуальность.
   function stage1(it, inner) {
+    // Pseudotuberculosis is an intestinal infection, not a TB diagnosis. The
+    // overlapping word stem must not create an uncertain TB record or TB workup.
+    if (it.id === 'dx_tb' && /псевдо[\s-]*туберкул[а-яё]*/i.test(it.text || '')) return { keep: false, why: 'Псевдотуберкулёз — отдельная перенесённая инфекция и не подтверждает туберкулёз' };
+    // A client may select a symptom but explicitly say they are unsure whether
+    // the sensation is really that symptom. Preserve it for clarification,
+    // while preventing it from counting as firm clinical evidence.
+    if (inner === 'unit' && it.uncertainComments && it.uncertainComments.length) return { keep: true, kind: 'сомнение', doubt: true, why: 'сам клиент сомневается, является ли ощущение этой жалобой; уточнить' };
+    // В проекции QuestionStar каждая опция может иметь собственный ответ. Явное «нет»
+    // и «не знаю/не помню» не являются положительным свидетельством по этой единице.
+    if (inner === 'unit' && it.questionnaireAnswer === 'negative') return { keep: false, why: 'на этот пункт анкеты дан ответ «нет»' };
+    if (inner === 'unit' && it.questionnaireAnswer === 'uncertain') return { keep: false, why: 'ответ по этому пункту неизвестен и требует уточнения' };
+    // Согласованные правила и последующие профили не должны повторно активировать
+    // концепт, если все исходные ответы отрицательные или неопределённые.
+    if (!inner && it.units && it.units.length && it.units.every(function (unit) { return unit.questionnaireAnswer === 'negative' || unit.questionnaireAnswer === 'uncertain'; })) return { keep: false, why: 'нет положительных ответов: по всем пунктам указано «нет» или «не знаю / не помню»' };
     if(it.agreed){
       if(it.agreed.tier===null)return {keep:false,why:it.agreed.why};
       var ordinary=Object.assign({},it);delete ordinary.agreed;var original=stage1(ordinary,inner);
@@ -870,10 +967,12 @@
       if (nr) return nr;
       // Решение 11.10.2026 (D1): каждая единица «вопрос + ответы» оценивается отдельно, жалоба берёт самую значимую оценку —
       // частота и давность одного вопроса не переносятся на другой.
-      if (it.units && it.units.length > 1) {
+      if (it.units && (it.units.length > 1 || it.units.some(function(u){return u.questionnaireAnswer==='negative'||u.questionnaireAnswer==='uncertain'||u.uncertainComments&&u.uncertainComments.length;}))) {
         var best = null, rank = function (r) { return !r.keep ? 0 : r.doubt ? 1 : 2; };
-        it.units.forEach(function (u) {
-          var r = stage1({ id: it.id, spec: it.spec, text: icdX(u.t.join(' · ')), texts: u.t.map(icdX), hasCx: u.s === 'cx', hasHx: u.s === 'hx', family: it.family, contextFacts:u.contextFacts, sectionContext:u.sectionContext, contextRelations:u.contextRelations }, 'unit');
+        var activeUnits=it.units.filter(function(u){return u.questionnaireAnswer!=='negative'&&u.questionnaireAnswer!=='uncertain';});
+        if(!activeUnits.length)return {keep:false,why:'нет положительных ответов по пункту анкеты'};
+        activeUnits.forEach(function (u) {
+          var r = stage1({ id: it.id, spec: it.spec, text: icdX(u.t.join(' · ')), texts: u.t.map(icdX), hasCx: u.s === 'cx', hasHx: u.s === 'hx', family: it.family, contextFacts:u.contextFacts, sectionContext:u.sectionContext, contextRelations:u.contextRelations, questionnaireAnswer:u.questionnaireAnswer, uncertainComments:u.uncertainComments }, 'unit');
           if (!best || rank(r) > rank(best)) best = r;
         });
         return best;
@@ -881,13 +980,22 @@
     }
     if (inner === 'unit') inner = false;
     var s = it.spec, t = it.text;
+    if(it.agreed&&it.agreed.id==='tick-borne-encephalitis-vaccination-not-history')return {keep:false,why:'Указана вакцинация, а не заболевание'};
     if (s.sig === 'noise') return { keep: false, why: s.why };
     // Решение эксперта 12.10.2026: «диагноз исключён / не подтвердился» — не названный диагноз, а сомнение.
     if (RULED_OUT.test(it.assertionTexts?it.assertionTexts.join(' · '):t)) return { keep: true, kind: 'сомнение', doubt: true, why: 'диагноз исключён или не подтвердился — уточнить' };
-    if (s.hx === 'verified') return { keep: true, kind: 'заболевание', why: 'верифицированное заболевание в анамнезе' };
+    // Маркер hx описывает тип сущности, но не подтверждает уверенность пациента.
+    // Диагностические признаки проходят тот же общий фильтр, что и named/profile logic.
+    if (s.hx === 'verified') {
+      if (s.dx && !namedEvidence(it)) return { keep: true, kind: 'сомнение', doubt: true, why: 'диагноз назван неуверенно или точный диагноз не запомнил — уточнить' };
+      return { keep: true, kind: 'заболевание', why: 'верифицированное заболевание в анамнезе' };
+    }
     if (s.hx === 'doubt') return { keep: true, kind: 'сомнение', doubt: true, why: 'эпизод в прошлом, данных о диагнозе нет' };
     if (s.family) return { keep: true, kind: 'фактор', why: 'наследственный анамнез: заболевание у родственника — фактор риска, не жалоба пациента' };
     if (s.sig === 'context') return { keep: true, kind: 'фактор', why: 'фактор риска' };
+    // Размер и достоверность находки оцениваются независимо.
+    if (s.numOf === 'num_stone' && /(?:подозрение\s+на|возможн[а-яё]*|предположительно|под\s+вопросом)\s+(?:камень|камн|конкремент)|(?:камень|камн|конкремент)[^.;]{0,55}(?:под\s+вопросом|(?:мм|см)\s*\?)/i.test(t))
+      return { keep: true, kind: 'сомнение', doubt: true, why: 'наличие камня требует подтверждения' };
     // В разделе жалоб отметка анкеты «Отмечал ложные позывы…» — текущая жалоба, а не прошлое (в анамнезе «отмечал» — прошлое).
     var facts = it.contextFacts || readContext(it);
     var dys = facts.dysfunction, past = facts.past, cur = facts.current;
@@ -908,7 +1016,7 @@
     }
     if (cur) {
       if (facts.rare && !facts.episodeFunction) return { keep: true, kind: 'сомнение', doubt: true, code: 'rare-recurring', why: 'редко, но повторяется' };
-      return { keep: true, kind: 'актуально', why: 'беспокоит сейчас / повторяется' };
+      return { keep: true, kind: 'актуально', why: facts.latestFinding ? 'камень описан по результатам последнего исследования' : 'беспокоит сейчас / повторяется' };
     }
     if (past) {
       if (dys) return { keep: true, kind: 'нарушало функцию', why: 'в прошлом нарушало функцию' };
@@ -920,12 +1028,7 @@
     return { keep: true, kind: 'сомнение', doubt: true, code: 'unclear', why: 'актуальность не ясна' };
   }
 
-  // Красный флаг: любая жалоба, указывающая на нарушение функции (по решению эксперта).
-  var FUNC_IDS = ['anosmia','claud','memory','stutter','gait','weak_muscle','nerve_inj','color_blind','incont','apnea','hypogonad','facial','atrophy','disloc','ankylosis','weak_stream','numb','dyspnea','wheeze','choke','dysphagia','nose','hoarse','hearing','vision','rom']; // по умолчанию; рабочее значение — из данных (KB.LISTS, data/misc.js)
-  var FUNC_RE = /не\s+(до\s+конца\s+|полностью\s+)?(разгиба|сгиба|поднима|поворачива|двига|сжима|разжима|вращ|наступ)|(до\s+конца|полностью)\s+не\s+(разгиба|сгиба|поднима)|нарушени\S*\s+функци|ограничени\S*\s+(движени|функци|подвижн)|не\s+(могу|может|в\s+состоянии)|невозможн|не\s+справля|затрудн/i;
-  // Нарушение функции по самому проявлению (снижение зрения, онемение…) — только если оно не преходящее
-  // («бывает преходящее снижение остроты зрения», «иногда немеют пальцы» — флагом не считаются; явные слова о нарушении функции — считаются).
-  var EPISODIC = /(^|[^а-яё])(бывает|бывают|иногда|изредка|редко|преходящ[а-яё]*|временн[а-яё]*|время\s+от\s+времени|эпизодическ[а-яё]*)(?![а-яё])/i;
+  // V3: only an explicitly described activity/function limit; generic difficulty is insufficient.
   // Решение эксперта 09.10.2026: отметка анкеты («Отмечаю у себя снижение остроты зрения») сама по себе не красный флаг;
   // нарушение функции — только когда оно прямо описано («не могу…», «ограничение движений», «нарушение функции»).
   function isFunc(it) { return flagEligible(it) && (it.contextFacts || readContext(it)).functionalFlag; }
@@ -947,16 +1050,15 @@
     return false;
   } });
   function flagEligible(it) { return it.spec.sig === 'unexpl' && it.s1 && FLAG_ELIGIBLE_KINDS.indexOf(it.s1.kind) >= 0; }
-  function isPersist(it) { return flagEligible(it) && (it.contextFacts || readContext(it)).persistentFlag; }
   // Флаг по варианту проявления в карточке (spec.flagRe): «геморрой» с кровотечением — красный флаг (решение эксперта 10.10.2026).
   function isSpecFlag(it) { return !!it.spec.flagRe && flagEligible(it) && it.spec.flagRe.test(it.text); }
-  function flagWhy(it) { return it.spec.sig === 'flag' ? 'красный флаг' : isSpecFlag(it) ? 'красный флаг: ' + (it.spec.flagWhy || 'тяжёлое проявление') : it.spec.numGrade === 'dx' ? 'красный флаг: показатель на уровне диагностического критерия' : isFunc(it) ? 'красный флаг: нарушение функции' : 'красный флаг: стойкость проявлений'; }
+  function flagWhy(it) { return it.spec.sig === 'flag' ? 'красный флаг' : isSpecFlag(it) ? 'красный флаг: ' + (it.spec.flagWhy || 'тяжёлое проявление') : it.spec.numGrade === 'dx' ? 'красный флаг: показатель на уровне диагностического критерия' : isFunc(it) ? 'красный флаг: нарушение функции' : 'красный флаг: нарушение функции'; }
   // Флаг проверяется для каждой нозологии направления — результат запоминается, пока не изменились текст и итог этапа 1.
   var FLAG_MEMO = typeof WeakMap === 'function' ? new WeakMap() : null;
   function isFlag(it) {
     var c = FLAG_MEMO && FLAG_MEMO.get(it);
     if (c && c.s1 === it.s1 && c.t === it.text && c.spec === it.spec) return c.v;
-    var v = it.spec.sig === 'flag' || isSpecFlag(it) || it.spec.numGrade === 'dx' && flagEligible(it) || isFunc(it) || isPersist(it);
+    var v = (it.spec.sig === 'flag' && Strength.flag(it)) || isSpecFlag(it) || it.spec.numGrade === 'dx' && flagEligible(it) || isFunc(it);
     if (FLAG_MEMO) FLAG_MEMO.set(it, { s1: it.s1, t: it.text, spec: it.spec, v: v });
     return v;
   }
@@ -981,7 +1083,7 @@
     var s = it.spec, t = it.text;
     // Острое заболевание без стойких последствий (пневмония, гепатит A, сотрясение…) отсеивается всегда.
     if (s.acute) return { keep: false, why: s.why };
-    if (s.sig === 'flag') return { keep: true, kind: 'красный флаг', why: 'красный флаг' };
+    if (s.sig === 'flag' && Strength.flag(it)) return { keep: true, kind: 'красный флаг', why: 'красный флаг' };
     if (s.sig !== 'context' && isFlag(it)) return { keep: true, kind: 'красный флаг', why: flagWhy(it) };
     if (s.sig === 'context') return { keep: true, kind: 'фактор', why: it.s1.why };
     var susp = (s.susp || []).filter(function (x) { return x.re.test(t); });
@@ -1001,7 +1103,7 @@
     return { keep: true, kind: 'нет объяснения', why: 'нет объяснения' };
   }
 
-  var RULED_OUT = /исключ[её]н[аоы]?(?![а-яё])|исключили|не\s+подтверд(ил[аио]?сь|ил[аио]?|ился|ён|ен[аоы]?)(?![а-яё])|не\s+подтвержд[её]н|диагноз\s+(был\s+)?снят|сняли\s+диагноз/i;
+  var RULED_OUT = /исключ[её]н[аоы]?(?![а-яё])|исключили|не\s+подтверд(ил[аио]?сь|ил[аио]?|ился|ён|ен[аоы]?)(?![а-яё])|не\s+подтвержд[её]н|диагноз\s+(был\s+)?снят|сняли\s+диагноз|(?:диагноз|синдром|заболеван[а-яё]*|болезн[а-яё]*)[^.!?;]{0,80}(?:(?:позже|затем|впоследствии)\s+)?сня[лт][а-яё]*/i;
   var VD = /^[ВД](?![а-яё])/;
   function rbArticle(KB, n) {
     if (!KB.RB) return null;
@@ -1076,38 +1178,262 @@
   // без «подозреваю» / «под вопросом»; при общем признаке на несколько нозологий — термин именно этой нозологии (N.dxTerm).
   var RE_I = {};
   function reI(re) { return RE_I[re.source] || (RE_I[re.source] = new RegExp(re.source, 'i')); }
+  function assertionEvidenceText(it) {
+    var t=it.assertionTexts?it.assertionTexts.join(' · '):(it.text||''),nearby=[];
+    (it.units||[]).forEach(function(unit){(unit.spans||[]).forEach(function(span){var context=span.source&&span.source.nearbyText;if(context&&nearby.indexOf(context)<0)nearby.push(context);});});
+    if(nearby.length)t+=' · '+nearby.join(' · ');
+    // Normalize only after attaching the local answer context: that context may contain
+    // the diagnosis assertion omitted from a shortened imported answer cell.
+    if(ACTIVE_KB){t=fixTypos(ACTIVE_KB,t);if(ACTIVE_KB.normalizeLay)t=ACTIVE_KB.normalizeLay(t);}
+    return t;
+  }
   function namedEvidence(it) {
     if (!it.spec || !it.spec.dx || it.family) return false;
-    var t = it.assertionTexts?it.assertionTexts.join(' · '):(it.text || ''), m = it.spec.re ? reI(it.spec.re).exec(t) : null;
+    var t = assertionEvidenceText(it), prompts=[];
+    // A past pseudotuberculosis is a different disease from tuberculosis. The
+    // shared stem must not turn the colloquial name into a named TB diagnosis.
+    if (it.id === 'dx_tb' && /псевдо[\s-]*туберкул[а-яё]*/i.test(t) && !/(?:активн[а-яё]*|перенес[её]нн[а-яё]*|лечен[а-яё]*|диагноз[а-яё]*|туберкул[а-яё]*\s+(?:л[её]гк|кост|сустав|орган))/i.test(t.replace(/псевдо[\s-]*туберкул[а-яё]*/ig, ''))) return false;
+    // An atrial septal aneurysm is a cardiac septal finding, not an aneurysm of
+    // the aorta or a systemic artery; let its cardiac context retain it.
+    if (it.id === 'dx_aneur' && /аневризм[а-яё]*[^.;·\n]{0,35}(?:мпп|межпредсердн[а-яё]*\s+перегородк)|(?:мпп|межпредсердн[а-яё]*\s+перегородк)[^.;·\n]{0,35}аневризм[а-яё]*/i.test(t)) return false;
+    // “Tendency to an anxiety disorder” describes a possible risk/feature, not
+    // an established psychiatric diagnosis. Keep the symptoms and scales for
+    // their ordinary independent evaluation.
+    if (it.id === 'dxn61' && /наклонност(?:ь|ью)\s+к\s+(?:развитию\s+)?тревожн[а-яё]*\s+расстройств/i.test(t)) return false;
+    (it.units||[]).forEach(function(unit){(unit.spans||[]).forEach(function(span){var prompt=span.source&&span.source.questionPrompt;if(prompt&&prompts.indexOf(prompt)<0)prompts.push(prompt);});});
+    var m = it.spec.re ? reI(it.spec.re).exec(t) : null;
+    // Diagnosis-shaped checkbox labels can occur in symptom questions. A selection under
+    // «Характерны ли для Вас следующие состояния?» is evidence of a reported feature,
+    // not by itself a patient-stated diagnosis. Explicit diagnostic wording still qualifies.
+    var symptomQuestion=function(prompt){return /^(?:характерн[а-яё]*\s+ли\s+для\s+вас\s+следующ[а-яё]*\s+состояни|беспоко[а-яё]*\s+ли\s+вас|отмеча[а-яё]*\s+ли\s+вы|испытыва[а-яё]*\s+ли\s+вы)/i.test(String(prompt||'').trim());};
+    var symptomPrompt=prompts.some(symptomQuestion)||QUESTIONNAIRE_SCHEMA.some(function(row){return symptomQuestion(row.question)&&row.label&&t.toLowerCase().indexOf(String(row.label).toLowerCase())>=0;});
+    var mi = m ? m.index : 0;
+    var assertionStart=0,assertionEnd=t.length,boundaryText=t.replace(/т\.\s*к\./gi,function(abbreviation){return abbreviation.replace(/\./g,':');});
+    if(m){var nearestLeft=-1,nearestRight=t.length;['.','!','?',';','·','\n'].forEach(function(mark){var left=boundaryText.lastIndexOf(mark,mi-1),right=boundaryText.indexOf(mark,mi+m[0].length);if(left>nearestLeft)nearestLeft=left;if(right>=0&&right<nearestRight)nearestRight=right;});assertionStart=nearestLeft+1;assertionEnd=nearestRight;}
+    var localAssertion=t.slice(assertionStart,assertionEnd);
+    var beforeDiagnosis=m?t.slice(Math.max(0,mi-65),mi):t;
+    var explicitDiagnosis=/(?:диагноз|диагностир|мне\s+(?:поставил|установил)|врач\s+(?:поставил|установил)|у\s+меня\s+(?:есть\s+)?(?:подтвержденн[а-яё]*\s+)?(?:диагноз|болезнь)|болею\s+(?:этим|этой\s+болезн)|у\s+меня\s+(?:(?:бывает|был|есть)\s+)?(?:инфекционн[а-яё]*\s+)?артрит)/i.test(t)||/(?:у\s+меня|мне\s+(?:поставил|установил)|врач\s+(?:поставил|установил)|диагноз)\b[^.;\n]{0,55}$/i.test(beforeDiagnosis);
+    if(symptomPrompt&&!explicitDiagnosis)return false;
+    // Symptom wording such as “вспышки психоза” is not itself a patient's
+    // assertion that a psychotic disorder was diagnosed. Keep the complaint for
+    // ordinary symptom/scales evaluation; only explicit diagnostic wording can
+    // open the named-diagnosis profile.
+    if(it.id==='dx_psychosis'&&!explicitDiagnosis&&/вспышк[а-яё]*[^.;!?\n]{0,55}психоз/i.test(localAssertion))return false;
+    // A negative workup mention is not a patient-stated diagnosis. Keep this local to
+    // the matched disease term so a separate confirmed diagnosis elsewhere in the
+    // answer cannot be cancelled by an unrelated normal test.
+    if(m&&!explicitDiagnosis){
+      var workupWindow=t.slice(Math.max(assertionStart,m.index-120),Math.min(assertionEnd,m.index+m[0].length+220));
+      var workupAction=/(?:обследован|проверял|проверил|исследован|анализ[а-яё]*|сдавал[а-яё]*\s+(?:кровь|тест)|тестирован|фвд|спирометр|флюорограф)/i.test(workupWindow);
+      var negativeOutcome=/(?:не\s+(?:выявил[а-яё]*|обнаружил[а-яё]*|подтвердил[а-яё]*|нашл[а-яё]*)|отрицательн[а-яё]*|все\s+чисто|всё\s+чисто|(?:везде\s+)?показал[а-яё]*[^.;!?]{0,80}нормальн[а-яё]*|не\s+из-за\s+(?:проблем\s+)?с\s+легк)/i.test(workupWindow);
+      var explicitlyExcluded=/(?:не\s+(?:выявил[а-яё]*|обнаружил[а-яё]*|подтвердил[а-яё]*)|исключил[а-яё]*|отрицательн[а-яё]*)/i.test(workupWindow);
+      if(explicitlyExcluded||workupAction&&negativeOutcome)return false;
+    }
     // Сомнение пациента прямо перед названием («подозреваю геморрой», «могу ошибаться, но вроде астигматизм») — не диагноз.
     var mi = m ? m.index : 0; while (m && mi < m.index + m[0].length && !/[а-яёa-z0-9]/i.test(t.charAt(mi))) mi++;
     var before = m ? t.slice(Math.max(0, mi - 45), mi).split(/[.;·]|[а-яё)]\s+(?=[А-ЯЁ])/).pop() : t;
-    if (/подозр|под\s+вопрос|вроде|кажется|возможно|может\s+быть|могу\s+ошиб|не\s+уверен|думаю|предполага/i.test(before) || /под\s+вопрос|\?/.test(t.slice(m ? m.index : 0, (m ? m.index : 0) + 60))) return false;
-    if (RULED_OUT.test(t)) return false;
+    // Uncertainty must stay inside the same assertion; the answer separator `·`
+    // must not let “не помню” from the date/comment invalidate the neighbouring diagnosis.
+    var rememberedAsUnknown=/не\s+помн[юи][^.;·\n]{0,55}(?:какой\s+)?(?:диагноз|заключени)|(?:диагноз|заключени)[а-яё]*[^.;·\n]{0,55}не\s+помн[юи]/ig, forgottenDiagnosis=false, forgottenMatch;
+    while((forgottenMatch=rememberedAsUnknown.exec(t))){if(!/дат[а-яё]*/i.test(forgottenMatch[0])){forgottenDiagnosis=true;break;}}
+    var immediateUnknown=!!(m&&/^\s*[·,:;-]\s*(?:не\s+знаю|не\s+помню|не\s+уверен[а]?)\s*(?:[·.;!?]|$)/i.test(t.slice(m.index+m[0].length)));
+    if (/подозр|под\s+вопрос|вроде|кажется|возможно|похож[а-яё]*\s+на|точно\s+не\s+знаю|не\s+знаю[^.;\n]{0,35}(?:похож|возможн|предполож)|может\s+быть|могу\s+ошиб|не\s+уверен|думаю|предполага|якобы|(?:посоветовал|рекомендовал|направил|предложил)[а-яё]*[^.;\n]{0,70}(?:обследова|провер|исследован|сдать\s+анализ)[а-яё]*\s+(?:на|по\s+поводу)/i.test(before) || forgottenDiagnosis || immediateUnknown || /под\s+вопрос|\?/.test(localAssertion)) return false;
+    if (RULED_OUT.test(localAssertion) || /нет\s+(?:документально\s+)?подтвержд[её]нн[а-яё]*\s+диагноз/i.test(localAssertion)) return false;
     return true;
   }
 
-  function isNamedFor(N,it) {
-    if (!(it.contextFacts || readContext(it)).namedEligible || N.dxTerm && !N.dxTerm.test(it.text)) return false;
+  function isNamedFor(N,it,nosoName) {
+    var diagnosisText=assertionEvidenceText(it);
+    var excludedNoso=it.agreed&&Array.isArray(it.agreed.excludedNoso)&&((nosoName&&it.agreed.excludedNoso.indexOf(nosoName)>=0)||Object.keys(KB.NOSO||{}).some(function(name){return KB.NOSO[name]===N&&it.agreed.excludedNoso.indexOf(name)>=0;}));
+    // Diagnosis admission and ranking must share the same assertion check;
+    // otherwise tentative or anatomically mismatched mentions can still open
+    // a named-diagnosis profile after namedEvidence has rejected them.
+    if (it.agreed&&it.agreed.profileExcluded || excludedNoso || !(it.contextFacts || readContext(it)).namedEligible || !namedEvidence(it) || N.dxTerm && !N.dxTerm.test(diagnosisText)) return false;
     var text=it.assertionTexts?it.assertionTexts.join(' · '):it.text;
     var forms=(N.forms||[]).filter(function(form){return assertedForm(form,text);});
     return !forms.length || forms.some(function(form){return form.named!==false;});
+  }
+
+  // Admission is a clinical-evidence decision, separate from ranking and study selection.
+  // A broad specialty/complex can route a complaint without admitting every disease in it.
+  function profileAdmission(KB, name, members, direction, sources) {
+    var N=(KB.NOSO||{})[name], result={allowed:false,reason:'Недостаточно собственных оснований нозологии',records:[],concepts:[],complexes:[]};
+    if(!N)return result;
+    if(N.onlyDirections&&N.onlyDirections.indexOf(direction)<0){result.reason='Нозология относится к другому направлению';return result;}
+    var own=(members||[]).filter(function(mm){return !mm.it.family&&!(mm.it.agreed&&mm.it.agreed.profileExcluded)&&!(mm.it.agreed&&Array.isArray(mm.it.agreed.excludedNoso)&&mm.it.agreed.excludedNoso.indexOf(name)>=0)&&Bindings.directionAllowed(mm.it,direction)&&(!KB.directionItemAllowed||KB.directionItemAllowed(mm.it,direction))&&!(mm.it.agreed&&mm.it.agreed.routeOnly&&mm.it.agreed.direction!==direction);});
+    if(name==='хирургические болезни костей (остеомиелит, асептический некроз, кисты костей)'){
+      var directBoneEvidence=own.some(function(mm){var it=mm.it,t=it.text||'';var lesion=it.id==='bone_limb'&&/(?:свищ|кост[а-яё]*[^.;·\n]{0,45}(?:бол[ьи]|болит|болезненн)|(?:бол[ьи]|болит|болезненн)[^.;·\n]{0,45}кост[а-яё]*|незаживающ[а-яё]*\s+язв[а-яё]*[^.;·\n]{0,45}(?:ног|рук|голен))/i.test(t);return lesion||!!(it.spec&&(it.spec.dx||it.spec.noso)&&isNamedFor(N,it));});
+      if(!directBoneEvidence){result.reason='Хромота сама по себе не подтверждает хирургическое заболевание кости: не описаны локальная боль в кости, свищ/костное поражение или названный диагноз';return result;}
+    }
+    if(/^(?:преходящие нарушения мозгового кровообращения|последствия инсульта)$/.test(name)){
+      // A one-limb weakness item may combine several episodes. Do not use it as
+      // a central vascular anchor when every described episode is explicitly
+      // explained by a local injury or a spinal condition in that same episode.
+      function explainedWeakness(unit){
+        var t=Bindings.unitTexts(unit,direction).join(' · '),hasWeakness=/(?:слабост[а-яё]*|работает\s+хуже|не\s+могу\s+(?:поднят|двиг)|быстро\s+уста[её]т)/i.test(t);
+        if(!hasWeakness)return false;
+        var localInjury=/(?:вывих|перелом|травм|поврежден[а-яё]*\s+нерв|операци)[^.;·\n]{0,100}(?:слабост|работает\s+хуже|не\s+могу|уста[её]т)|(?:слабост|работает\s+хуже|не\s+могу|уста[её]т)[^.;·\n]{0,100}(?:после|из-за|вследстви[ея])\s*(?:вывих|перелом|травм|поврежден[а-яё]*\s+нерв|операци)/i.test(t);
+        var spinalCause=/(?:слабост|работает\s+хуже|не\s+могу|уста[её]т)[^.;·\n]{0,140}(?:из-за|связан[а-яё]*\s+с|думаю\s*,?\s*что\s+из-за)\s*(?:сколиоз|спин|позвоноч|межпозвон)|(?:сколиоз|спин[а-яё]*|позвоноч[а-яё]*)[^.;·\n]{0,140}(?:слабост|работает\s+хуже|не\s+могу|уста[её]т)/i.test(t);
+        return localInjury||spinalCause;
+      }
+      own=own.filter(function(mm){
+        var it=mm.it,units=it.units||[];
+        return !(it.id==='paresis'&&units.length&&units.every(explainedWeakness));
+      });
+    }
+    if(name==='хроническая рецидивирующая пиодермия'&&own.some(function(mm){var it=mm.it,t=it.text||'';return it.id==='pustules'&&/(?:обращал[а-яё]*\s+к\s+хирург|операци[а-яё]*|вскрыт[а-яё]*)[^.;]{0,80}(?:гнойнич|абсцесс|фурункул)/i.test(t)&&/только\s+угри[^.;]{0,45}лиц[^.;]{0,50}(?:больше\s+ничего|ничего\s+больше)/i.test(t);})){result.reason='Вскрытие гнойников относится к прошлому; текущие проявления прямо ограничены отдельными угрями на лице, хроническая рецидивирующая пиодермия не подтверждена';return result;}
+    if(['остеохондроз с корешковым синдромом','радикулопатия'].indexOf(name)>=0){
+      var radicularText=own.map(function(mm){return mm.it.text||'';}).join(' · ');
+      var explicitRoot=own.some(function(mm){var it=mm.it,t=it.text||'';return it.id==='dx_disc'&&/(?:корешков[а-яё]*\s+синдром|радикулопати)/i.test(t);});
+      // The symptom and its anatomical link may be separate questionnaire answers.
+      // Join only evidence already admitted to this same profile, and require the
+      // radiation phrase to name the spine source and a limb destination together.
+      var hasRadiation=function(it){var t=assertionEvidenceText(it),explicitlyDeniesBackOrigin=/(?:за\s+болью\s+(?:конкретно\s+)?в\s+спине\s+я\s+не\s+наблюдаю|(?:спин[а-яё]*\s+)?не\s+болит[^.;]{0,35}(?:спин|поясниц)|нет\s+(?:боли|болей)\s+в\s+(?:спин|поясниц))/i.test(t),correctedDestination=/не\s+(?:в|к)\s+(?:ног|рук|стоп|кист)[а-яё]*[^.;·]{0,20},?\s+а\s+(?:в|к)\s+(?:голов|груд|живот)[а-яё]*/i.test(t),deniedRadiation=/(?:^|[^а-яё])без\s+(?:распростран[а-яё]*|иррадиац[а-яё]*|отдач[а-яё]*)(?:\s+(?:в|по))?\s*(?:ног[а-яё]*|рук[а-яё]*|стоп[а-яё]*|кист[а-яё]*)?|(?:^|[^а-яё])не\s+(?:распространя[а-яё]*|иррадиир[а-яё]*|отда[а-яё]*|уход[а-яё]*)[^.;·\n]{0,35}(?:ног[а-яё]*|рук[а-яё]*|стоп[а-яё]*|кист[а-яё]*)/i.test(t),limbDestination=/(?:^|[^а-яё])(?:ног|рук|стоп|кист)[а-яё]*(?:$|[^а-яё])/i.test(t);return !it.family&&!explicitlyDeniesBackOrigin&&!correctedDestination&&!deniedRadiation&&['lbp','neck_pain','syn_dx_disc'].indexOf(it.id)>=0&&/(?:распростран[а-яё]*|иррадиир|отда(?:ет|ёт|ют|вала|вало|вали|вало)(?:ся)?)/i.test(t)&&limbDestination;};
+      var linkedRadiation=own.some(function(mm){return hasRadiation(mm.it);})||/(?:по\s+ходу\s+(?:нерва|корешка))/i.test(radicularText);
+      var linkedOtherBlock=ALL_ITEMS.some(function(it){return isCurItem(it)&&hasRadiation(it);});
+      var focalDeficit=own.some(function(mm){var it=mm.it,t=it.text||'';return ['numb','paresis','weak_muscle','atrophy'].indexOf(it.id)>=0&&/(?:(?:грыж|протрузи|остеохондроз|позвоноч[а-яё]*\s+(?:диск|корешк|отдел))[^.;·\n]{0,65}(?:сдав|защем|корешк|вызыва[а-яё]*\s+(?:онем|слабост|боль))|(?:онем|слабост|боль)[^.;·\n]{0,65}(?:корешк|защем|сдавл|грыж|протрузи|позвоноч[а-яё]*\s+(?:диск|отдел)))/i.test(t);});
+      if(!explicitRoot&&!linkedRadiation&&!linkedOtherBlock&&!focalDeficit){result.reason='Боль описана локально/механически; нет связанного с позвоночником распространения по конечности, очагового корешкового признака или прямо названного корешкового синдрома';return result;}
+    }
+    if(name==='полинейропатия'&&!own.some(function(mm){var it=mm.it,t=it.text||'';return it.id==='dxn8'&&isNamedFor(N,it)||/(?:симметричн[а-яё]*|одинаков[а-яё]*\s+(?:в\s+)?(?:обеих\s+)?(?:стоп|кист|ног|рук)|обеих\s+(?:стоп|кист|ног|рук)|перчатк[а-яё]*|носочк[а-яё]*|стоп[а-яё]*\s+и\s+кист[а-яё]*)/i.test(t)&&/(?:онем|покалыв|мураш|слабост)/i.test(t);})){result.reason='Не описан симметричный дистальный паттерн чувствительных нарушений или установленный диагноз полинейропатии';return result;}
+    if(name==='конвульсивный обморок (синкопе с судорогами)'&&own.some(function(mm){return mm.it.id==='dx_epi'&&/(?:обморок[а-яё]*|потер[а-яё]*\s+сознани[ея])[^.;]{0,80}(?:из-за|во\s+время|на\s+фоне)[^.;]{0,40}эпилепс|эпилепс[^.;]{0,80}(?:обморок[а-яё]*|потер[а-яё]*\s+сознани[ея])/i.test(mm.it.text);})){result.reason='Эпизоды в этой анкете прямо отнесены к подтверждённой эпилепсии; отдельный профиль конвульсивного обморока не допускается';return result;}
+    if(name==='посттравматические эпилептические приступы'&&!own.some(function(mm){var it=mm.it;return ['tbi','skull_def','op_head'].indexOf(it.id)>=0||it.id==='fracture'&&/(череп|голов[а-яё]*\s+мозг|чмт)/i.test(it.text);})){result.reason='Для посттравматического профиля не указана черепно-мозговая травма или её последствие';return result;}
+    if(name==='демиелинизирующие и воспалительные заболевания ЦНС (рассеянный склероз, последствия энцефалита, менингита)'&&!own.some(function(mm){var it=mm.it;return it.id==='dx_cns'&&isNamedFor(N,it)||['paresis','diplopia','gait','incont'].indexOf(it.id)>=0&&isCurItem(it);})){result.reason='Неспецифические онемение, снижение зрения или головная боль без подтверждённого диагноза либо очаговых неврологических признаков не образуют самостоятельный демиелинизирующий профиль';return result;}
+    if(!Bindings.eventContextAllowed(N.eventContext,own)){result.reason='Не установлена связь текущих проявлений с событием';return result;}
+    function finish(reason,items,complexes){result.allowed=true;if(N.independentFirstLine)result.independentStudies=true;result.reason=reason;items.forEach(function(it){if(result.concepts.indexOf(it.id)<0)result.concepts.push(it.id);if(it.recordId&&result.records.indexOf(it.recordId)<0)result.records.push(it.recordId);});result.complexes=complexes||[];return result;}
+    var verified=own.filter(function(mm){return (N.verified||[]).indexOf(mm.it.id)>=0&&isNamedFor(N,mm.it);});
+    if(verified.length)return finish('Прямо названный диагноз',verified.map(function(mm){return mm.it;}));
+    if(name==='последствия переломов костей'){
+      // A past fracture and a current joint complaint are not one clinical
+      // episode merely because both enter the same broad orthopedic complex.
+      // When both locations are explicit, require anatomical compatibility.
+      function injuryRegion(text){var t=String(text||'').toLowerCase().replace(/ё/g,'е');if(/череп|голов[а-яё]*\s+мозг|челюст|нос[а-яё]*|лиц[а-яё]*/.test(t))return 'craniofacial';if(/позвон|позвоноч|поясниц|спин[а-яё]*|ше[еяй]/.test(t))return 'spine';if(/плеч|ключиц|лопатк|рук[а-яё]*|локт|запяст|кист|пальц/.test(t))return 'upper-limb';if(/таз|бедр|колен|голеностоп|голен[а-яё]*|стоп|пятк/.test(t))return 'lower-limb';return null;}
+      var fractureSites=own.filter(function(mm){return mm.it.id==='fracture';}).map(function(mm){return injuryRegion(mm.it.text);}).filter(Boolean);
+      var currentInjurySymptoms=own.filter(function(mm){return ['joints','rom','spine_inj','lbp'].indexOf(mm.it.id)>=0&&isCurItem(mm.it);}).map(function(mm){return injuryRegion(mm.it.text);}).filter(Boolean);
+      if(fractureSites.length&&currentInjurySymptoms.length&&!currentInjurySymptoms.some(function(site){return fractureSites.indexOf(site)>=0;})){result.reason='Текущая суставная/двигательная жалоба относится к явно иной анатомической области, чем перелом в анамнезе; профиль последствий этого перелома не подтверждён';return result;}
+    }
+    if(name==='перенесённая инфекция неясной природы (в т.ч. туберкулёз)'){
+      // Для этой гипотезы недостаточно любого текущего кашля: он часто относится к
+      // самостоятельному лёгочному/ЛОР-профилю. Нужен опорный инфекционный признак
+      // либо клинически конкретизированный кашель, а не только давняя лихорадка,
+      // потливость в душном помещении и неуточнённый эпизодический кашель.
+      var infectionAnchor=own.some(function(mm){var it=mm.it;if(!isCurItem(it))return false;if(it.id==='weightloss')return !(it.agreed&&it.agreed.id==='unquantified-weight-loss-endo');return ['hemoptysis','fever_now','tb_contact','dx_tb','syn_dx_tb'].indexOf(it.id)>=0;});
+      var significantCough=own.some(function(mm){var it=mm.it,t=it.text||'';if(it.id!=='cough'||!isCurItem(it))return false;return /(?:дольше|более|свыше|на\s+протяжении)\s*(?:3|тр[её]х)\s*недел|(?:месяц|месяца|месяцев|неделями)|(?:обильн|гнойн|зловон|вонюч)[а-яё]*\s+(?:мокрот)|мокрот[а-яё]*[^.;]{0,40}(?:обильн|гнойн|зловон|вонюч)|дырк[а-яё]*[^.;]{0,25}л[её]гк/i.test(t);});
+      var phthisiatricianFollowup=ALL_ITEMS.some(function(it){return it.id==='infect_hosp'&&/фтизиатр/i.test(it.text||'');});
+      var sweatWithTBFollowup=phthisiatricianFollowup&&own.some(function(mm){return mm.it.id==='night_sweat'&&isCurItem(mm.it);});
+      if(!infectionAnchor&&!significantCough&&!sweatWithTBFollowup){result.reason='Нет текущего опорного инфекционного признака, конкретизированного длительного/патологического кашля или потливости с обращением к фтизиатру; неспецифические и давние симптомы оцениваются отдельно';return result;}
+    }
+    if(N.anchor&&!own.some(function(mm){return N.anchor.indexOf(mm.it.id)>=0;})){result.reason='Отсутствует обязательный опорный признак';return result;}
+    function lists(cx){return [].concat(cx.hyp||[],(cx.hypIf||[]).map(function(h){return h.add;}));}
+    var definitions=KB.COMPLEXES.filter(function(cx){return cx.dir===direction&&lists(cx).indexOf(name)>=0;});
+    var sourceIds=(sources||[]).map(function(cx){return cx.id;});
+    var active=definitions.filter(function(cx){return sourceIds.indexOf(cx.id)>=0;});
+    if(!active.length){result.reason='Не выполнены условия собственного симптомокомплекса';return result;}
+    var picture=[].concat(N.typical||[],N.specific||[],N.verified||[]);
+    function matches(rule,it){
+      if(rule.id!==it.id)return false;
+      var units=it.units||[];
+      function matchesText(t){return !!t&&!(rule.excludeWhen&&reI(rule.excludeWhen).test(t))&&(!rule.when||reI(rule.when).test(t));}
+      return units.length?units.some(function(unit){return matchesText(Bindings.unitTexts(unit,direction).join(' · '));}):matchesText(Bindings.directionText(it,direction));
+    }
+    // A qualified anatomical/causal meaning cannot become unqualified via a generic fallback complex.
+    function qualified(it){
+      var rules=[];definitions.forEach(function(cx){cx.members.forEach(function(rule){if(rule.id===it.id&&rule.when&&Array.isArray(rule.locus)&&rule.locus.indexOf(name)>=0)rules.push(rule);});});
+      return !rules.length||rules.some(function(rule){return matches(rule,it);});
+    }
+    function anchored(items){return items.some(function(it){return Strength.anchor(it,direction,name);});}
+    var screening=Strength.screen(name,own,direction);
+    if(screening){result.maxTier=screening.maxTier;return finish(screening.reason,screening.items,sourceIds);}
+    var evidence=own.filter(function(mm){return !mm.support&&mm.it.spec.sig!=='noise'&&(picture.indexOf(mm.it.id)>=0||definitions.some(function(cx){return cx.members.some(function(rule){return rule.id===mm.it.id&&rule.pairFor===name;});}))&&(!mm.it.spec.dx||isNamedFor(N,mm.it))&&qualified(mm.it);});
+    function inComplex(cx,mm){return cx.members.some(function(rule){return !rule.support&&matches(rule,mm.it);});}
+    for(var i=0;i<active.length;i++){
+      var cx=active[i],local=evidence.filter(function(mm){return inComplex(cx,mm);}),directCore={};
+      local.forEach(function(mm){if(cx.members.some(function(rule){return rule.core&&matches(rule,mm.it);}))directCore[mm.it.id]=1;});
+      // A declared clinical combination can be informative even when none of its parts is a solo anchor.
+      // Match its own active source recipe and current patient facts; never count arbitrary complaints.
+      var patterns=(N.admissionPatterns||[]).filter(function(pattern){
+        var required=pattern.all||[];
+        return required.length>=2&&uniqArr(required).length===required.length&&required.every(function(id){return local.some(function(mm){return mm.it.id===id&&isCurItem(mm.it);});});
+      });
+      if(patterns.length){
+        var pattern=patterns[0],witnesses=local.filter(function(mm){return pattern.all.indexOf(mm.it.id)>=0&&isCurItem(mm.it);}).map(function(mm){return mm.it;});
+        result.pattern=pattern.id;result.maxTier=pattern.maxTier||2;result.independentStudies=!!pattern.independentStudies;
+        return finish(pattern.why||'Заданное клиническое сочетание признаков',witnesses,[cx.id]);
+      }
+      var directMinimum=Object.keys(directCore).length>=(cx.min||1);
+      var risk=own.filter(function(mm){return (N.riskOnly3||[]).indexOf(mm.it.id)>=0&&inComplex(cx,mm);});
+      var withRisk=local.filter(function(mm){return (N.typical||[]).indexOf(mm.it.id)>=0&&mm.it.spec.sig!=='context';});
+      var specific=local.filter(function(mm){return (N.specific||[]).indexOf(mm.it.id)>=0&&cx.members.some(function(rule){return !rule.pairFor&&!rule.support&&(rule.core||rule.solo||(cx.core0||[]).indexOf(rule.id)>=0)&&matches(rule,mm.it);});});
+      if(['остеохондроз с корешковым синдромом','радикулопатия'].indexOf(name)>=0&&!explicitRoot&&!linkedRadiation&&!linkedOtherBlock&&!focalDeficit){result.reason='Онемение само по себе не подтверждает корешковый синдром: нет установленного корешкового диагноза, распространения боли из позвоночника или связанного очагового дефицита';return result;}
+      if(specific.length&&directMinimum&&anchored(specific.map(function(mm){return mm.it;})))return finish('Собственный специфический признак',specific.map(function(mm){return mm.it;}),[cx.id]);
+      var solo=local.filter(function(mm){return cx.members.some(function(rule){return (rule.solo===name||rule.solo===1||rule.solo===true)&&matches(rule,mm.it);});});
+      if(solo.length&&anchored(solo.map(function(mm){return mm.it;})))return finish('Разрешённое самостоятельное основание',solo.map(function(mm){return mm.it;}),[cx.id]);
+      var contextual=local.filter(function(mm){return cx.members.some(function(rule){return rule.core&&rule.when&&Array.isArray(rule.locus)&&rule.locus.indexOf(name)>=0&&matches(rule,mm.it);});});
+      if(contextual.length&&directMinimum&&anchored(contextual.map(function(mm){return mm.it;})))return finish('Собственный контекстный признак',contextual.map(function(mm){return mm.it;}),[cx.id]);
+      var pair=local.filter(function(mm){return cx.members.some(function(rule){return rule.pairFor===name&&matches(rule,mm.it);});}),ids={};
+      pair.forEach(function(mm){ids[nKey(N,mm.it)]=1;});
+      var pairAnchor=pair.some(function(mm){return Strength.anchor(mm.it,direction,name)&&((N.specific||[]).indexOf(mm.it.id)>=0||(cx.core0||[]).indexOf(mm.it.id)>=0);});
+      var gate=N.pairGate, gateOpen=!gate;
+      if(gate){
+        gateOpen=(gate.anyIds||[]).some(function(id){return local.some(function(mm){return mm.it.id===id;});});
+        if(!gateOpen&&gate.text)gateOpen=local.some(function(mm){return mm.it.id===gate.text.id&&gate.text.re.test(mm.it.text||'');});
+      }
+      if(Object.keys(ids).length>=2&&pairAnchor&&gateOpen)return finish('Заданное сочетание собственных признаков',pair.map(function(mm){return mm.it;}),[cx.id]);
+      var combos=(cx.combos||[]).filter(function(combo){return combo.noso===name&&combo.ids.every(function(id){return local.some(function(mm){return mm.it.id===id;});});});
+      if(combos.length&&anchored(local.filter(function(mm){return combos.some(function(combo){return combo.ids.indexOf(mm.it.id)>=0;});}).map(function(mm){return mm.it;})))return finish('Заданная комбинация признаков',local.filter(function(mm){return combos.some(function(combo){return combo.ids.indexOf(mm.it.id)>=0;});}).map(function(mm){return mm.it;}),[cx.id]);
+      if(risk.length&&withRisk.length){result.maxTier=2;return finish('Заданный фактор риска и собственное проявление: уточнение, без специфической опоры',risk.concat(withRisk).map(function(mm){return mm.it;}),[cx.id]);}
+      // Preserve explicit single-disease routes when no more specific admission rule is defined.
+      var hasOwnRecipe=definitions.some(function(def){return def.members.some(function(rule){return rule.pairFor===name||rule.solo===name;});});
+      if(!(N.specific||[]).length&&!hasOwnRecipe&&lists(cx).length===1){
+        var core=local.filter(function(mm){return cx.members.some(function(rule){return rule.core&&matches(rule,mm.it);});}),coreIds={};core.forEach(function(mm){coreIds[mm.it.id]=1;});
+        if(Object.keys(coreIds).length>=(cx.min||1)&&anchored(core.map(function(mm){return mm.it;})))return finish('Опора единственного профиля комплекса',core.map(function(mm){return mm.it;}),[cx.id]);
+      }
+    }
+    // Сопоставляем текущие признаки самого пациента, в том числе из разных разделов.
+    // Связь с холодом/нагрузкой относится к кашлю, а не к любой соседней жалобе.
+    if(direction==='pulmo'&&name==='бронхиальная астма'){
+      var coughItems=own.map(function(mm){return mm.it;}).filter(function(it){
+        if(it.id!=='cough'||!isCurItem(it))return false;
+        return (it.units||[]).some(function(unit){
+          var fragment=Bindings.unitTexts(unit,'pulmo').join(' ');
+          if(!/каш[её]?л/.test(fragment.toLowerCase())||/(?:только|лишь)\s+(?:когда болел|при (?:орви|простуд)|после еды)|(?:сейчас|теперь)\s+(?:уже\s+)?(?:не кашляю|кашля нет)/i.test(fragment))return false;
+          return /^(?:беспокоит\s+|отмечаю\s+)?кашель[.!]?\s*$|на\s+холод|холодн[а-яё]*\s+воздух|при\s+(?:беге|нагрузке|контакте)|по\s+ночам|ночной\s+кашель|вне\s+простуд|в\s+сезон|весной|пыльц|цветени|приступ[а-яё]*\s+кашл|(?:часто|регулярно|периодически)\s+кашл/i.test(fragment);
+        });
+      });
+      var allergyItems=uniqArr([].concat.apply([],coughItems.map(function(it){return it.airborneContext||[];}))).filter(function(it){
+        return isCurItem(it)&&it.s1.keep&&it.s2&&it.s2.keep&&!it.family;
+      });
+      if(coughItems.length&&allergyItems.length&&!own.some(function(m){return ['dx_asthma','syn_dx_asthma'].indexOf(m.it.id)>=0;})){
+        result.pattern='recurrent-cough-inhalant-allergy';result.maxTier=2;
+        return finish('Кашель вне простуды или при нагрузке на фоне аллергии: уточнить вариабельность дыхательных симптомов',coughItems.concat(allergyItems),['P_obstr']);
+      }
+    }
+    result.reason='Поддерживающих жалоб недостаточно для самостоятельного основания заболевания';
+    return result;
   }
 
   function tierContext(KB, m, x, complaints, all) {
     var N = (KB.NOSO || {})[x.name] || { typical: [] };
     var typ = (N.typical || []).concat(N.specific || []), atyp = N.atypical || [];
     var locusIt = m.members.filter(function (mm) { return locusFor(mm, x.name); }).map(function (mm) { return mm.it; });
-    var matched = complaints.filter(function (it) { return !it.family && (typ.indexOf(it.id) >= 0 || locusIt.indexOf(it) >= 0); });
+    var matchedMentions = complaints.filter(function (it) { return !it.family && !(it.agreed&&it.agreed.id==='remote-syncope-not-current') && !(it.agreed&&it.agreed.profileExcluded) && (typ.indexOf(it.id) >= 0 || locusIt.indexOf(it) >= 0); }),matched=[],matchedKeys={};
+    // Multiple questionnaire sections can mention the same clinical feature.
+    // Keep every source record in the evidence graph, but count one feature per
+    // disease profile; episode frequency and timing stay on its context facts.
+    matchedMentions.forEach(function(it){var key=nKey(N,it);if(!matchedKeys[key]){matchedKeys[key]=1;matched.push(it);}});
     // Названный диагноз — только нозологическая формулировка (признак dx); синдромы, симптомы и «выставляли аритмию» диагнозом не считаются (решение эксперта 10.10.2026).
-    var ver = all.filter(function (it) { return (N.verified || []).indexOf(it.id) >= 0 && isNamedFor(N, it); });
+    var ver = all.filter(function (it) { return (N.verified || []).indexOf(it.id) >= 0 && isNamedFor(N, it, x.name); });
     // Названный пациентом диагноз (решение эксперта 10.10.2026): класс по вероятности стойких последствий.
     var cl = ver.length ? namedClass(KB, x.name, ver, all) : null;
     var c = {
-      N: N, typ: typ, atyp: atyp, locusIt: locusIt, complaints: complaints, all: all, matched: matched,
+      N: N, name:x.name, typ: typ, atyp: atyp, locusIt: locusIt, complaints: complaints, all: all, matched: matched,
       cur: matched.filter(isCurItem),
       atypM: complaints.filter(function (it) { return it.family || (typ.indexOf(it.id) < 0 && locusIt.indexOf(it) < 0); }), // атипичные и не относящиеся к картине
-      flags: complaints.filter(isFlag),
+      // GI bleeding remains a GI red flag. It can support a hematology profile
+      // alongside independent mucosal/hematologic findings, but by itself it
+      // must not force a prospective coagulopathy grade.
+      // A high SPIN score is supporting evidence of social anxiety, but does not
+      // independently act as a red flag that makes the anxiety profile P1.
+      flags: complaints.filter(function(it){return !(x.name==='коагулопатия'&&it.id==='gi_blood')&&!(x.name==='невротическое / тревожное расстройство'&&it.id==='num_spin_dx')&&isFlag(it);}),
       cls: cl ? cl.cls : null, clsWhy: cl ? cl.why : '',
       verNames: ver.map(function (it) { return lowerFirst(it.spec.label.replace(/^Диагноз:\s*/, '')); }).join(', '),
       numS: all.filter(function (it) { return it.spec.numSusp; }),
@@ -1118,7 +1444,9 @@
     return c;
   }
   function temporalState(it) { return Temporal.state(it.contextFacts || readContext(it)); }
-  function isCurItem(it) { return !!(it.s1 && it.s1.keep && temporalState(it).current); }
+  // Неопределённое/опровергнутое утверждение остаётся видимым для уточнения,
+  // но не должно само запускать текущую клиническую картину или красный флаг.
+  function isCurItem(it) { return !!(it.s1 && it.s1.keep && !it.s1.doubt && temporalState(it).current); }
   function temporalTrace(items) {
     var trace={source:'context-facts',current:[],past:[],resolved:[],unspecified:[]};
     items.forEach(function(it){var time=temporalState(it);trace[time.state].push({recordId:it.recordId||null,conceptId:it.id});});
@@ -1127,6 +1455,19 @@
 
   // Правила уровня — проверяются по порядку, первое сработавшее задаёт уровень и объяснение.
   var TIER_RULES = [
+    { name: 'подтверждённый гастрит с актуальными жалобами',
+      test: function (c) { return c.name === 'хронический гастрит' && c.ver.some(function (it) { return /(?:ФГДС|гастроскоп|эндоскопическ[а-яё]*s+исследован|результат[а-яё]*s+ФГДС)/i.test(assertionEvidenceText(it)); }) && c.complaints.some(isCurItem); },
+      apply: function (c) { c.tier = 1; c.rule = 'гастрит подтверждён ФГДС, есть актуальные жалобы — перспективное направление'; } },
+    { name: 'тяжёлый мигренеподобный приступ с временной слабостью конечности',
+      test: function (c) {
+        if(c.name!=='мигрень')return false;
+        var severeHeadache=c.complaints.filter(function(it){return it.id==='headache'&&isCurItem(it)&&/(?:6\s*[-–]\s*10|7\s*[-–]\s*10|8\s*[-–]\s*10|9\s*[-–]\s*10|10\s*балл)/i.test(it.text||'')&&/(?:свыше|более|дольше)\s*3\s*(?:х|[-– ]?ё?)?\s*час|3\s*час[а-яё]*/i.test(it.text||'')&&/пульсир/i.test(it.text||'')&&/усилива[а-яё]*[^.;·]{0,55}(?:физическ[а-яё]*\s+)?нагрузк/i.test(it.text||'');});
+        var recurrentHeadache=severeHeadache.some(function(it){return /(?:часто|повтор|ежедневн|кажд[а-яё]*\s+день|\d+\s*[-–]\s*\d+\s*(?:раз[а-яё]*\s+)?в\s+месяц|(?:два|2)[-– ]?(?:три|3)\s+раз[а-яё]*\s+в\s+месяц|раз[а-яё]*\s+в\s+недел)/i.test(it.text||'');});
+        var transientLimbWeakness=ALL_ITEMS.some(function(it){var t=it.text||'';return !it.family&&it.id==='paresis'&&it.s1&&it.s1.keep&&it.s2&&it.s2.keep&&/(?:времен|преходящ|эпизодическ)/i.test(t)&&/(?:рук|ног|конечност)/i.test(t)&&!/(?:в\s+детств|давно|годы?\s+назад|несколько\s+лет\s+назад|сейчас\s+(?:нет|не\s+было))/i.test(t);});
+        var weaknessLinkedToHeadache=transientLimbWeakness&&ALL_ITEMS.some(function(it){var t=it.text||'';return !it.family&&it.id==='paresis'&&/(?:во\s+время|при|на\s+фоне|перед|вместе\s+с)[^.;·\n]{0,60}(?:головн[а-яё]*\s+бол|мигрен|аур)|(?:головн[а-яё]*\s+бол|мигрен|аур)[^.;·\n]{0,60}(?:слабост|парез|онем)/i.test(t);});
+        return severeHeadache.length>0&&(recurrentHeadache||weaknessLinkedToHeadache);
+      },
+      apply: function (c) { c.tier = 1; c.rule = 'Выраженный мигренеподобный приступ с длительностью более 3 часов, пульсацией, усилением при нагрузке и временной слабостью конечности требует перспективной неврологической оценки'; } },
     { name: 'названный диагноз класса Н без жалоб',
       test: function (c) { return c.cls === 'Н' && !c.complaints.length; },
       apply: function (c) { c.tier = 3; c.rule = 'назван диагноз (' + c.verNames + ') — перенесённое заболевание без стойких последствий'; } },
@@ -1157,11 +1498,23 @@
         c.tier = ok ? 1 : 2;
         c.rule = 'назван диагноз (' + c.verNames + ') — последствия возможны' + (c.clsWhy ? ' (' + c.clsWhy + ')' : '') + (flagPic.length ? '; красный флаг из картины болезни (' + labels(flagPic) + ')' : '; текущих жалоб из картины болезни ' + nP + ' из ' + (nP + nO)) + (ok ? ' — перспективное' : '');
       } },
+    { name: 'высокий SPIN без клинически подтверждённой тяжести',
+      // SPIN is interpreted together with the reported symptoms. A high score
+      // with only social hesitation/avoidance and mild nonspecific complaints
+      // stays P2 unless another scale, diagnosis, or stronger symptom supports P1.
+      test: function (c) {
+        if(c.name!=='невротическое / тревожное расстройство'||c.ver.length)return false;
+        var highSpin=c.all.some(function(it){return it.id==='num_spin_dx'&&isCurItem(it);});
+        var otherScaleOrDiagnosis=c.all.some(function(it){return ['num_gad_dx','num_hads_a_dx','num_hads_d_dx','dxn61','dxn62'].indexOf(it.id)>=0&&isCurItem(it);});
+        var mildOnly=c.matched.length>0&&c.matched.every(function(it){return ['social_anx','phobia','low_mood','irrit','fatigue','weakness','num_spin_dx'].indexOf(it.id)>=0;});
+        return highSpin&&!otherScaleOrDiagnosis&&mildOnly;
+      },
+      apply: function (c) { c.tier=2;c.rule='Высокий SPIN сочетается только с социальным волнением/избеганием и лёгкими неспецифическими жалобами; оценивать вместе с остальными шкалами, до клинического подтверждения оставить сомнительное направление'; } },
     { name: 'красный флаг — типичное проявление', flag: true,
-      test: function (c) { return c.flags.some(function (f) { return c.matched.indexOf(f) >= 0; }); },
+      test: function (c) { return c.flags.some(function (f) { return isCurItem(f) && c.matched.indexOf(f) >= 0; }); },
       apply: function (c) { c.tier = 1; c.rule = 'красный флаг — типичное проявление (' + labels(c.flags.filter(function (f) { return c.matched.indexOf(f) >= 0; })) + ')'; } },
     { name: 'красный флаг вне типичной картины', flag: true,
-      test: function (c) { return c.flags.length > 0; },
+      test: function (c) { return c.flags.some(isCurItem); },
       // Решение эксперта 10.10.2026: флаг вне картины делает нозологию не ниже сомнительной, но сильную картину не понижает
       // (тревожное расстройство с пятью типичными жалобами и «постоянной тошнотой» — перспективное).
       apply: function (c) {
@@ -1177,18 +1530,23 @@
       apply: function (c) {
         // Решение эксперта 10.10.2026: атипичные проявления (входят в картину болезни) — вес ½;
         // нетипичные (к картине не относятся) и наследственность — вес 0, против нозологии не считаются.
+        // Симптомная степень отражает актуальную клиническую картину: старые эпизоды
+        // остаются видимыми для анамнеза/уточнения, но не усиливают её за счёт другого
+        // текущего симптома. Подтверждённые диагнозы оцениваются отдельно через c.ver.
+        var activeMatched = c.matched.filter(isCurItem);
+        var activeAtypM = c.atypM.filter(function (it) { return it.family || isCurItem(it); });
         var typKeys = {}, nonKeys = {};
-        c.matched.forEach(function (it) { if (!it.spec.numSusp && !isBg(c, it)) typKeys[nKey(c.N, it)] = 1; });
-        c.atypM.forEach(function (it) {
+        activeMatched.forEach(function (it) { if (!it.spec.numSusp && !isBg(c, it)) typKeys[nKey(c.N, it)] = 1; });
+        activeAtypM.forEach(function (it) {
           if (it.spec.numSusp || isBg(c, it) || it.family || c.atyp.indexOf(it.id) < 0) return;
           var k = nKey(c.N, it);
           if (!typKeys[k]) nonKeys[k] = 1;
         });
         var nT = Object.keys(typKeys).length, nN = Object.keys(nonKeys).length * 0.5;
         // За две типичные считаются: последствие травмы / операции с сохраняющейся жалобой («перелом, болит при ходьбе»).
-        var nTyp = nT + c.matched.filter(function (it) { return (it.spec.consequence || it.spec.op) && RESIDUAL_NOW.test(it.text); }).length
-          + (c.matched.length && c.all.some(function (it) { return it.spec.op && !it.family; }) ? 1 : 0);
-        if (!nT && !nN) { c.tier = c.matched.length || c.ver.length ? 2 : 3; c.rule = c.matched.length ? 'только показатели ниже порога установления диагноза / общие жалобы' : 'нет жалоб'; }
+        var nTyp = nT + activeMatched.filter(function (it) { return (it.spec.consequence || it.spec.op) && RESIDUAL_NOW.test(it.text); }).length
+          + (activeMatched.length && c.all.some(function (it) { return it.spec.op && !it.family; }) ? 1 : 0);
+        if (!nT && !nN) { c.tier = activeMatched.length || c.ver.length ? 2 : c.matched.length ? 2 : 3; c.rule = activeMatched.length ? 'только показатели ниже порога установления диагноза / общие жалобы' : c.matched.length ? 'только проявления в прошлом или разрешённые эпизоды' : 'нет жалоб'; }
         else {
           c.share = nN / (nT + nN);
           c.tier = c.share > 0.5 ? 3 : c.share > 0.3 ? 2 : 1;
@@ -1199,7 +1557,7 @@
           if (c.tier === 1 && nTyp < 2) { c.tier = 2; c.rule += ', типичная жалоба одна'; }
           // Две типичные жалобы — перспективно, только если одна из них ключевая (специфичный признак нозологии,
           // последствие травмы / операции или названный диагноз); три и более — перспективно (решение эксперта 10.10.2026).
-          var keyIt = c.matched.filter(function (it) { return (c.N.specific || []).indexOf(it.id) >= 0 || it.spec.consequence || it.spec.op || it.spec.dx; });
+          var keyIt = activeMatched.filter(function (it) { return (((c.N.specific || []).indexOf(it.id) >= 0 && Strength.anchor(it,null,c.name)) || it.spec.consequence || it.spec.op || it.spec.dx); });
           if (c.tier === 1 && nT < 3 && !keyIt.length && !c.ver.length) { c.tier = 2; c.rule += ', две типичные без ключевого признака'; }
         }
         if (c.tier === 1 && c.matched.length && !c.cur.length) {
@@ -1212,6 +1570,29 @@
 
   // Ограничения — применяются по порядку после правила уровня и могут только понизить его.
   var TIER_LIMITS = [
+    { name: 'миопия корректируется очками',
+      // Решение эксперта 12.12.2026: при подтверждённой слабой миопии, которая корректируется очками, вклад диагноза не выше P2.
+      apply: function (c) {
+        if (c.name !== 'миопия и другие нарушения рефракции' || c.tier !== 1) return;
+        var glasses = c.all.some(function (it) { return it.id === 'vision' && /(?:нош[уа]|использу[а-яё]*|приобр[её]л[а-яё]*)[^.;·]{0,40}(?:очк|линз)/i.test(assertionEvidenceText(it)); });
+        var low = c.all.some(function (it) { return it.id === 'dxn35' && /слаб[а-яё]*\s+степен[а-яё]*[^.;·]{0,30}миоп|миоп[^.;·]{0,30}слаб[а-яё]*\s+степен/i.test(assertionEvidenceText(it)); }) || c.all.some(function (it) { return it.id === 'num_myop_susp' && /[-−]\s*[0-3](?:[.,]\d+)?/.test(assertionEvidenceText(it)); });
+        var correctionSurgery = c.all.some(function (it) { return it.id === 'dxn35' && /операци[а-яё]*[^.;·]{0,55}коррекци[а-яё]*[^.;·]{0,45}(?:миоп|астигмат|зрени)/i.test(assertionEvidenceText(it)); });
+        var quantifiedRefraction = c.all.some(function (it) { return ['num_myop_dx','num_myop_susp','num_myopw_dx','num_astig_dx','num_astig_susp','num_hyper_dx','num_hyper_susp'].indexOf(it.id) >= 0 && /\d/.test(assertionEvidenceText(it)); });
+        // Owner decision 17.12.2026: after refractive-correction surgery, a bare
+        // refractive label without measured severity is at most P2. Keep the cap
+        // on this refractive profile only; distinct ocular profiles are evaluated
+        // independently and may still determine the direction's final tier.
+        if (correctionSurgery && !quantifiedRefraction || glasses && low) { c.tier = 2; c.rule = correctionSurgery ? 'Нарушение рефракции после коррекции без измеренной степени; вклад этого профиля не выше сомнительного' : 'Слабая миопия корректируется очками; вклад диагноза не выше сомнительного'; }
+      } },
+    { name: 'неспецифическая картина саркоидоза лёгких',
+      // Owner decision 17.12.2026: generic cough, dyspnoea and chest discomfort
+      // without a named diagnosis or specific marker do not raise sarcoidosis above P2.
+      apply: function (c) {
+        if (c.name !== 'саркоидоз лёгких' || c.tier !== 1 || c.ver.length) return;
+        var objectiveMarker = c.all.some(function (it) { return ['num_sarc_dx','syn_dx_sarc','dx_sarc'].indexOf(it.id) >= 0 && isNamedFor(c.N,it); });
+        var nonspecificOnly = c.matched.length > 0 && c.matched.every(function (it) { return ['cough','dyspnea','chest_pain'].indexOf(it.id) >= 0; });
+        if (!objectiveMarker && nonspecificOnly) { c.tier = 2; c.rule = 'Только неспецифические кашель, одышка и дискомфорт в груди без названного диагноза или специфического маркера; не выше сомнительного'; }
+      } },
     { name: 'красный флаг объяснён пациентом',
       // Решение эксперта 11.10.2026: красный флаг, который пациент сам объясняет («после ДТП», «на фоне простуды») или
       // «больше не повторялся», — не выше сомнительного; без объяснения — по общим правилам.
@@ -1222,7 +1603,20 @@
     { name: 'только показатели ниже порога',
       apply: function (c) { if (c.tier === 1 && !c.ver.length && c.matched.length && c.matched.every(function (it) { return it.spec.numSusp; })) { c.tier = 2; c.rule = labels(c.matched); } } },
     { name: 'ограничение нозологии (гастрит)',
-      apply: function (c) { if (c.N.capTier && c.tier < c.N.capTier) { c.tier = c.N.capTier; c.rule = c.N.capWhy + '; ' + c.rule; } } },
+      // Подтверждённый диагноз вместе с актуальными профильными жалобами — отдельное основание;
+      // ограничение по статье 59 относится к диагнозу без клинической картины.
+      apply: function (c) { var confirmedWithCurrentComplaints=c.name==='хронический гастрит'&&c.ver.length>0&&c.complaints.some(isCurItem); if (c.N.capTier && !confirmedWithCurrentComplaints && c.tier < c.N.capTier) { c.tier = c.N.capTier; c.rule = c.N.capWhy + '; ' + c.rule; } } },
+    { name: 'подтверждённое заболевание ЖКТ с текущей картиной',
+      // Owner decision: a named, confirmed Article 59 diagnosis plus a current
+      // symptom from that disease profile is prospective. The schedule-class
+      // score must not keep this already-worked-up clinical direction at P2.
+      apply: function (c) {
+        // NOSO entries do not carry the RB article number here; use their
+        // disease-picture anchors to scope this rule to GI profiles.
+        var giProfile=c.typ.indexOf('g_pain')>=0||c.typ.indexOf('steator')>=0;
+        var currentProfileComplaint=c.complaints.some(function(it){return isCurItem(it)&&(c.typ.indexOf(it.id)>=0||(c.N.specific||[]).indexOf(it.id)>=0);});
+        if(giProfile&&c.ver.length>0&&currentProfileComplaint&&c.tier===2){c.tier=1;c.rule='названный диагноз подтверждён и есть текущая жалоба из его клинической картины; перспективное; '+c.rule;}
+      } },
     { name: 'нужен анамнез (прочие инфекции)',
       // Решение эксперта 10.10.2026: бруцеллёз, токсоплазмоз, описторхоз, глубокие микозы, сифилис без анамнеза (диагноз,
       // эпидемиологические данные, госпитализация в инфекционное отделение) маловероятны — неперспективно. Туберкулёз, гепатиты, ВИЧ — по общим правилам.
@@ -1243,13 +1637,22 @@
     { name: 'ограничение проявления (снижение клеток крови без проявлений)',
       apply: function (c) {
         // A cap on an isolated observation is not a cap on its combination with another complaint.
-        function capped(it) { return it.spec.capTier && !(it.spec.capSolo && c.matched.some(function(other){return !other.family&&!other.spec.numSusp&&symKey(other)!==symKey(it);})); }
-        var capIt = c.matched.some(function (it) { return !capped(it) && !it.spec.numSusp; }) ? null : c.all.filter(function (it) { return capped(it) && c.tier < it.spec.capTier; })[0];
+        function capped(it) { return it.spec.capTier && !(it.spec.capSolo && c.matched.some(function(other){return !other.family&&!other.spec.numSusp&&!other.spec.isNum&&symKey(other)!==symKey(it);})); }
+        var capIt = c.matched.some(function (it) { return !capped(it) && !it.spec.numSusp && !it.spec.isNum; }) ? null : c.all.filter(function (it) { return capped(it) && c.tier < it.spec.capTier; })[0];
         if (capIt) { c.tier = capIt.spec.capTier; c.rule = capIt.spec.capWhy + '; ' + c.rule; }
       } },
     { name: 'нужны текущие проявления (нестабильность суставов)',
       apply: function (c) {
         if (c.N.needCurrent && c.tier === 1 && !c.all.some(function (it) { return isCurItem(it) && (c.typ.indexOf(it.id) >= 0 || (c.N.verified || []).indexOf(it.id) >= 0) && !RESOLVED_PAST.test(it.text); })) { c.tier = 2; c.rule = c.N.needCurrentWhy + '; ' + c.rule; }
+      } },
+    { name: 'явно не мешает жизни при умеренных психометрических значениях',
+      apply: function (c) {
+        var text=c.all.map(function(it){return norm(it.text||'');}).join(' · ');
+        var anxietyProfile=/^невротическое\s*\/\s*тревожное\s+расстройство$/i.test(c.name||'');
+        var noInterference=/(?:в\s+жизни\s+)?не\s+мешает/i.test(text)&&/(?:не\s+по\s+мог[а-яё]*\s+раз|не\s+так\s+часто|редко)/i.test(text);
+        var diagnosticScale=c.all.some(function(it){return /^num_(?:spin|gad|hads_[ad])_dx$/.test(it.id);});
+        var redFlag=c.flags.some(function(it){return !it.spec.numSusp;});
+        if(c.tier===1&&anxietyProfile&&!c.ver.length&&noInterference&&!diagnosticScale&&!redFlag){c.tier=2;c.rule='Клиент уточняет, что проверки редкие и не мешают жизни; имеющиеся баллы ниже порогов выраженной тревожности, поэтому профиль до уточнения не выше сомнительного; '+c.rule;}
       } }
   ];
 
@@ -1262,6 +1665,8 @@
       var c = tierContext(KB, m, x, complaints, all);
       for (var i = 0; i < TIER_RULES.length; i++) if (TIER_RULES[i].test(c)) { TIER_RULES[i].apply(c); c.ruleName = TIER_RULES[i].name; c.ruleFlag = !!TIER_RULES[i].flag; break; }
       TIER_LIMITS.forEach(function (l) { l.apply(c); });
+      if(c.tier===1&&!c.ver.length&&c.matched.length&&!c.matched.some(function(it){return Strength.anchor(it,null,x.name);})) { c.tier=2;c.rule='Только поддерживающие жалобы без самостоятельной диагностической опоры; '+c.rule; }
+      if(x.admission&&x.admission.maxTier&&c.tier<x.admission.maxTier){c.tier=x.admission.maxTier;c.rule=x.admission.reason+'; '+c.rule;}
       // Шкалы (HADS, GAD-7, SPIN) — в первую очередь (решение эксперта 10.10.2026): балл на уровне диагноза — перспективное
       // (красный флаг — типичное проявление), балл ниже порога — не ниже сомнительного.
       if (c.tier === 3 && !c.N.needHx && c.matched.some(function (it) { return /^num_(hads|gad|spin)_susp$/.test(it.id); })) { c.tier = 2; c.rule = 'балл по шкале ниже порога установления диагноза — не ниже сомнительного; ' + c.rule; }
@@ -1370,11 +1775,13 @@
       if (!fb.keepNeg) fb.negated = [];
     });
 
+    Bindings.refineAnswers(blocks,KB);
     blocks.forEach(function(block){block.items.forEach(Bindings.annotateClinicalContext);});
     Answers.resolve(blocks, readContext);
     applyNotes(KB, blocks, notes);
     var prepared={parsed:parsed,blocks:blocks,general:general};
     if(KB.agreedPrepare)KB.agreedPrepare(prepared);
+    Strength.annotate(blocks);
     return prepared;
   }
   function stageRecognize(KB, text, notes, prepared) {
@@ -1409,7 +1816,7 @@
     function describesSkin(it){var t=it.text||'';return /высыпан|сыпь|зуд\s+кож|крапивниц/i.test(t)||/(?:кож|кист[ьи]|пальц|ладон)[^.;]{0,70}(?:сохн|сух|шелуш|шероховат|треск|трещин|ранк)/i.test(t)||/(?:сух|шелуш|треск|трещин|ранк)[^.;]{0,50}(?:кож|кист[ьи]|пальц|ладон)/i.test(t);}
     var skinComplaint=pool.some(function(it){return !it.family&&(skinIds.indexOf(it.id)>=0||it.spec.home==='derm'&&it.spec.sig!=='context'||describesSkin(it));});
     if(KB.contextualSkinGate&&!skinComplaint&&pool.some(function(it){return it.id==='allergy'&&!it.family;})&&KB.agreedGlobal.indexOf('56-skin-direction-needs-skin-evidence')<0)KB.agreedGlobal.push('56-skin-direction-needs-skin-evidence');
-    function fits(m, it, direction) { return it.id === m.id && Bindings.directionAllowed(it,direction) && (!KB.directionItemAllowed||KB.directionItemAllowed(it,direction)) && !(KB.contextualSkinGate&&direction==='derm'&&it.id==='allergy'&&!skinComplaint) && !(it.agreed&&it.agreed.routeOnly&&direction!==it.agreed.direction) && (!m.when || m.when.test(Bindings.directionText(it,direction))); }
+    function fits(m, it, direction) { return it.id === m.id && !(it.agreed&&it.agreed.profileExcluded) && Bindings.directionAllowed(it,direction) && (!KB.directionItemAllowed||KB.directionItemAllowed(it,direction)) && !(KB.contextualSkinGate&&direction==='derm'&&it.id==='allergy'&&!skinComplaint) && !(it.agreed&&it.agreed.routeOnly&&direction!==it.agreed.direction) && (!m.when || m.when.test(Bindings.directionText(it,direction))); }
     // Проявления по коду: участник комплекса сверяется только с проявлениями своего кода (порядок анкеты сохраняется).
     function index(list) { var o = {}; list.forEach(function (it) { (o[it.id] = o[it.id] || []).push(it); }); return o; }
     var poolBy = index(pool), allBy = index(removed2.concat(pool)), poolIds = {};
@@ -1432,8 +1839,12 @@
           if (m.core) coreIds[it.id] = 1;
         });
       });
+      var scopedHypotheses=(cx.hyp||[]).filter(function(name){return (KB.NOSO[name]||{}).eventContext;});
+      if(scopedHypotheses.length&&(cx.hyp||[]).length===scopedHypotheses.length&&!scopedHypotheses.some(function(name){return Bindings.eventContextAllowed(KB.NOSO[name].eventContext,present);}))return;
       // Прямо названный диагноз достаточен для формирования комплекса.
-      var hasDx = present.some(function (p) { return p.it.spec.dx; });
+      // Сам код диагноза может быть найден в сомнительном рассказе; открывает комплекс
+      // только если формулировка прошла ту же проверку уверенности, что named-профили.
+      var hasDx = present.some(function (p) { return p.it.spec.dx && namedEvidence(p.it); });
       // Специфичный для нозологии симптом запускает комплекс сам; неспецифичный — в паре с другим типичным симптомом той же нозологии.
       var solo = present.some(function (p) { return p.solo; });
       var pairOk = cx.members.some(function (m) {
@@ -1443,7 +1854,17 @@
         // Пара должна включать хотя бы один специфичный или ключевой признак, иначе два неспецифичных симптома
         // (боль в пояснице + боль в животе) открывали бы маловероятные нозологии.
         var anchor = Object.keys(ids).some(function (id) { return (N.specific || []).indexOf(id) >= 0 || (cx.core0 || []).indexOf(id) >= 0; });
-        return Object.keys(ids).length >= 2 && anchor;
+        // Одна пара «кашель + мокрота» не подтверждает хронический лёгочный профиль;
+        // нужны длительность симптома или другой самостоятельный респираторный признак.
+        var gate=N.pairGate, gateOpen=!gate;
+        if(gate){
+          gateOpen=(gate.anyIds||[]).some(function(id){return !!poolIds[id];});
+          if(!gateOpen&&gate.text){
+            var sourceItems=poolBy[gate.text.id]||[];
+            gateOpen=sourceItems.some(function(it){return gate.text.re.test(it.text||'');});
+          }
+        }
+        return Object.keys(ids).length >= 2 && anchor && gateOpen;
       });
       if (pairOk) cx.members.forEach(function (m) {
         if (!m.pairFor) return;
@@ -1483,7 +1904,10 @@
         (N.atypical || []).forEach(function (id) { if (atypIds.indexOf(id) < 0) atypIds.push(id); });
       });
       pool.forEach(function (it) {
-        if (atypIds.indexOf(it.id) < 0 || present.some(function (p) { return p.it === it || p.it.id === it.id; })) return;
+        // Atypical manifestations still belong to their own mention and source context.
+        // Do not bypass specialty compatibility gates merely because another profile
+        // lists the same concept as atypical (e.g. allergy-related cough -> GERD).
+        if (atypIds.indexOf(it.id) < 0 || !Bindings.directionAllowed(it,cx.dir) || KB.directionItemAllowed && !KB.directionItemAllowed(it,cx.dir) || present.some(function (p) { return p.it === it || p.it.id === it.id; })) return;
         present.push({ it: it, core: false, atyp: true });
       });
       formed.push({ def: cx, present: present });
@@ -1540,9 +1964,10 @@
       c.present.forEach(function (p) {
         var bt = byId[p.it.block] ? byId[p.it.block].title : '';
         if (bt && m.blocks.indexOf(bt) < 0) m.blocks.push(bt);
-        var key = p.it.id + (p.it.family ? '@fam' : '');
-        if (m.seen && m.seen[key]) { if (p.locus) m.members.forEach(function (mm) { if (mm.it === p.it) mm.locus = (p.locus === true || mm.locus === true) ? true : [].concat(mm.locus || [], p.locus); }); return; }
-        (m.seen = m.seen || {})[key] = true;
+        // A concept may have independent source episodes. Only the same item is a duplicate;
+        // counts still use concept IDs, while every episode retains its own context.
+        var previous = m.members.filter(function (mm) { return mm.it === p.it; })[0];
+        if (previous) { if (p.locus) previous.locus = (p.locus === true || previous.locus === true) ? true : [].concat(previous.locus || [], p.locus); return; }
         if (!p.it.family) m.ids[p.it.id] = true;
         m.members.push({ it: p.it, block: bt, support: !!p.support, atyp: !!p.atyp, family: !!p.it.family, locus: p.locus || false });
       });
@@ -1577,10 +2002,25 @@
         // Последствия операций — только если в анкете явно упомянуто хирургическое вмешательство.
         if (POSTOP_NOSO.test(x.name) && !(OPERATED.test(text) || /травм/i.test(x.name) && INJURED.test(text))) { x.ok = false; x.irrelevant = true; }
       });
+      var scheduleEligible=m.rbCheck.some(function(x){return x.ok;}), admissionMembers=m.members.slice();
+      // Resolve the declared source recipe on typed facts, including pair/risk witnesses.
+      // A witness can be in another source section, but its own comment/context remains local.
+      blocks.forEach(function(block){(block.after2||[]).forEach(function(it){
+        if(admissionMembers.some(function(mm){return mm.it===it;})||it.family||!Bindings.directionAllowed(it,c.def.dir)||KB.directionItemAllowed&&!KB.directionItemAllowed(it,c.def.dir))return;
+        if(c.def.members.some(function(rule){return rule.id===it.id&&!rule.support&&(!rule.when||reI(rule.when).test(Bindings.directionText(it,c.def.dir)));}))admissionMembers.push({it:it,block:block.title,support:false,atyp:false,family:false,locus:false});
+      });});
+      m.rbCheck.forEach(function(x){
+        x.admission=profileAdmission(KB,x.name,admissionMembers,c.def.dir,[c.def]);
+        if(x.ok&&!x.admission.allowed){x.ok=false;x.irrelevant=true;x.admissionRejected=true;}
+        if(x.ok)admissionMembers.forEach(function(mm){if(x.admission.records.indexOf(mm.it.recordId)>=0&&!m.members.some(function(existing){return existing.it===mm.it;})){m.members.push(mm);m.ids[mm.it.id]=true;}});
+      });
       m.hyp = m.rbCheck.filter(function (x) { return x.ok; }).map(function (x) { return x.name; });
       m.hypDropped = m.rbCheck.filter(function (x) { return !x.ok && !x.irrelevant; });
-      m.rb = m.hyp.length > 0;
+      var rejectedInfectiousFeverOnly=c.def.dir==='infect'&&m.def&&m.def.id==='I_fever'&&!m.hyp.length&&m.rbCheck.some(function(x){return x.admissionRejected&&x.name==='перенесённая инфекция неясной природы (в т.ч. туберкулёз)';});
+      m.routingOnly=scheduleEligible&&!m.hyp.length&&!rejectedInfectiousFeverOnly&&c.present.some(function(p){return p.core&&!p.it.family&&p.it.spec.sig!=='context';});
+      m.rb = m.hyp.length > 0||m.routingOnly;
       tierOf(KB, m);
+      if(m.routingOnly){m.tier=2;m.tierScore=20;m.tierWhy='Жалоба определяет направление; собственных оснований конкретной нозологии недостаточно';}
       return m;
     });
     var dirOrder = Object.keys(KB.DIRECTIONS);
@@ -1608,10 +2048,22 @@
           questions.push({type:'Клиническое уточнение',key:'clinical|'+b.id+'|'+it.id,ref:{block:b.id,item:it.id},text:it.spec.clinicalQuestion});
           return;
         }
-        if (it.agreed || !it.s1.doubt) return;
+        if (it.agreed) return;
+        // Неуверенно названный диагноз должен оставаться видимым для уточнения,
+        // даже если сам по себе не открыл клинический комплекс и направление.
+        if(it.spec.dx&&it.s1.doubt){
+          questions.push({type:'Диагноз',key:'dx-uncertain|'+b.id+'|'+it.id,ref:{block:b.id,item:it.id},text:'«'+it.spec.label+'» упомянут неуверенно или без точного заключения. Уточнить, был ли диагноз установлен, исключён или остался предположением.'});
+          return;
+        }
+        if (!it.s1.doubt) return;
         // Current recurrence is already known. Rarity still affects significance,
         // but is not itself a missing answer about actuality.
-        if(it.s1.code==='rare-recurring'&&isCurItem(it))return;
+        // `rare-recurring` deliberately has s1.doubt=true so the item can be
+        // assessed at the lower significance tier. Checking isCurItem() here
+        // is self-defeating (it requires !s1.doubt) and asks for frequency the
+        // questionnaire already supplied. Keep the significance downgrade,
+        // but don't request a redundant actuality clarification.
+        if(it.s1.code==='rare-recurring'&&temporalState(it).current)return;
         // Жалоба вне комплексов на итог не влияет — перезапуск разбора не нужен, вопроса нет.
         if (!itemDirs[it.id]) return;
         if (!(opts && opts.noQ)) {
@@ -1668,7 +2120,10 @@
         var loc = mm.locus === true ? m.hyp.slice() : Array.isArray(mm.locus) ? mm.locus : null;
         var ex = seen.get(mm.it);
         if (!ex) { ex = {}; Object.keys(mm).forEach(function (k) { ex[k] = mm[k]; }); ex.locus = loc || false; seen.set(mm.it, ex); members.push(ex); }
-        else if (loc) ex.locus = [].concat(ex.locus || [], loc);
+        else {
+          ex.support=!!ex.support&&!!mm.support;ex.atyp=!!ex.atyp&&!!mm.atyp;
+          if (loc) ex.locus = [].concat(ex.locus || [], loc);
+        }
       });
     });
     blocks.forEach(function (b) {
@@ -1685,11 +2140,15 @@
     var names = [];
     KB.COMPLEXES.forEach(function (cx) { if (cx.dir === d.id) cx.hyp.forEach(function (n) { if ((!KB.agreedNoso||KB.agreedNoso(n,d.id))&&names.indexOf(n) < 0) names.push(n); }); });
     d.complexes.forEach(function (m) { m.hyp.forEach(function (n) { if (names.indexOf(n) < 0) names.push(n); }); });
+    var admissionTrace=[];
     var entries = names.map(function (n) { return rbCheck(KB, n, text); }).filter(function (x) {
       if (!x.ok) return false;
-      if (xrefNames[x.name]) return true;
+      x.admission=profileAdmission(KB,x.name,members,d.id,d.complexes.map(function(m){return m.def;}));
+      admissionTrace.push({name:x.name,decision:x.admission});
+      if(!x.admission.allowed)return false;
       var N = (KB.NOSO || {})[x.name];
       if (!N) return false;
+      if(!Bindings.eventContextAllowed(N.eventContext,members))return false;
       if(N.onlyDirections&&N.onlyDirections.indexOf(d.id)<0)return false;
       var pic = [].concat(N.typical || [], N.specific || [], N.verified || [], N.atypical || []);
       if (!pic.some(function (id) { return ids[id]; }) && !members.some(function (mm) { return locusFor(mm, x.name); })) return false;
@@ -1748,10 +2207,10 @@
       x.anchored = anchored.indexOf(x) >= 0;
       // Решение эксперта 10.10.2026: обследования второго уровня — только при прямо названном пациентом диагнозе.
       var NN = (KB.NOSO || {})[x.name] || {};
-      x.named = members.some(function (mm) { return (NN.verified || []).indexOf(mm.it.id) >= 0 && isNamedFor(NN, mm.it); });
+      x.named = members.some(function (mm) { return (NN.verified || []).indexOf(mm.it.id) >= 0 && isNamedFor(NN, mm.it, x.name); });
       if (!best || one.tier < best.tier || one.tier === best.tier && x.dirScore > best.score) best = { tier: one.tier, score: x.dirScore, why: one.tierWhy };
     });
-    var pm = { members: members, rbCheck: entries, role: role };
+    var pm = { members: members, rbCheck: entries, role: role, admissions:admissionTrace };
     if (best) { pm.tier = best.tier; pm.tierScore = best.score; pm.tierWhy = best.why; }
     return pm;
   }
@@ -1836,6 +2295,7 @@
       // Решение эксперта 10.10.2026: направление оценивается по всему перечню болезней профиля — жалобы направления
       // сравниваются с картиной каждой нозологии, итог — по наибольшему совпадению.
       var pm = directionProfile(KB, d, blocks, text);
+      d.profileAdmissions=pm.admissions;
       if (pm.rbCheck.length) {
         d.tier = pm.tier; d.score = pm.tierScore; d.tierWhy = pm.tierWhy;
         d.profile = pm.rbCheck.map(function (x) {
@@ -1847,6 +2307,8 @@
         // Перечень болезней профиля для окна направления: от наиболее совпадающей к наименее.
         d.rbProfile = pm.rbCheck.filter(function (x) { return x.anchored; }).sort(function (a, b) { return a.dirTier - b.dirTier || b.dirScore - a.dirScore; });
       } else {
+        d.rbProfile=[];d.profile=[];d.members=pm.members;
+        d.routingOnly=true;
         d.tier = Math.min.apply(null, d.complexes.map(function (m) { return m.tier; }));
         d.score = d.complexes[0].tierScore;
         d.tierWhy = d.complexes[0].tierWhy;
@@ -1874,13 +2336,14 @@
         if (studies.length) d.studyRules.push({
           studies: studies.slice(), line: line, reason: reason, profile: profile && profile.name,
           points: profile ? profile.points.map(function(p){return p.art + p.l;}) : [],
-          records: uniqArr(items.map(function(it){return it.recordId;}).filter(Boolean))
+          records: uniqArr(items.map(function(it){return it.recordId;}).filter(Boolean)),
+          admission: profile ? profile.admission : null
         });
         return studies;
       }
-      var namedX = d.rbProfile.filter(function (x) { return x.named && x.dirTier < 3; });
+      var namedX = d.rbProfile.filter(function (x) { return x.admission&&x.admission.allowed&&x.named && x.dirTier < 3; });
       d.named = namedX.map(function (x) {
-        var N = nosoOf(x), its = (d.members || []).filter(function (mm) { return !mm.it.family && (N.verified || []).indexOf(mm.it.id) >= 0 && isNamedFor(N, mm.it); }).map(function (mm) { return mm.it; });
+        var N = nosoOf(x), its = (d.members || []).filter(function (mm) { return !mm.it.family && (N.verified || []).indexOf(mm.it.id) >= 0 && isNamedFor(N, mm.it, x.name); }).map(function (mm) { return mm.it; });
         var src = uniqArr([].concat.apply([], its.map(function (it) { return it.texts || [it.text]; })));
         var codes = [];
         src.forEach(function (t) { var e = icdX(t), re = /([A-ZА-Я]\d{2}(?:[.,]\d{1,2})?) \(([^)]+)\)/g, m; while ((m = re.exec(e))) if (codes.indexOf(m[1] + ' — ' + m[2]) < 0) codes.push(m[1] + ' — ' + m[2]); });
@@ -1911,17 +2374,35 @@
       // Вторая линия не повторяет первую.
       var tkey = function (t) { return t.toLowerCase().replace(/ё/g, 'е').replace(/\s*\([^)]*\)/g, '').trim(); };
       d.named.forEach(function (n) { var k1 = n.tests1.map(tkey); n.tests2 = n.tests2.filter(function (t) { return k1.indexOf(tkey(t)) < 0; }); });
-      // Обследования для исключения — по остальным нозологиям, определившим степень направления (D9).
-      d.tests = nosoTests([].concat.apply([], d.rbProfile.filter(function (x) { return namedX.indexOf(x) < 0 && x.dirTier === d.tier; }).map(function (x) { return contribution(native(nosoOf(x).tests || [], false), 1, 'Профиль определяет степень направления', x,
+      // Каждый активный профиль специалиста сохраняет собственную первую линию;
+      // общий рейтинг направления не должен вытеснять план другого допущенного профиля.
+      var applicableProfileTests=function(x,tests){var N=nosoOf(x),basis=(x.typItems||[]).concat(x.atypItems||[]).map(function(m){return m.it;}),rules=N.testIf||{};return native(tests||[],false).filter(function(test){var ids=rules[test];return !ids||ids.some(function(id){return basis.some(function(it){return it.id===id;});});});};
+      d.tests = nosoTests([].concat.apply([], d.rbProfile.filter(function (x) { return x.admission&&x.admission.allowed&&namedX.indexOf(x)<0&&x.dirTier<3; }).map(function (x) { return contribution(applicableProfileTests(x,nosoOf(x).tests), 1, x.admission.independentStudies?'Самостоятельный план обследования клинической проблемы':'Первая линия активного профиля направления', x,
         x.typItems.concat(x.atypItems || []).map(function(m){return m.it;})); })));
+      // Some clinical complexes define a baseline first-line panel that is not owned by one diagnosis profile.
+      // Include only that explicitly marked panel, and only when its formed complex has current admitted evidence.
+      var complexMinimum=[];
+      (d.complexes||[]).forEach(function(source){
+        if(source.def.dir!==d.id||source.tier>2)return;
+        var basis=(source.members||[]).filter(function(p){return !p.family&&p.it.s2&&p.it.s2.keep&&isCurItem(p.it);}).map(function(p){return p.it;});
+        if(!basis.length)return;
+        var tests=(source.def.tests||[]).concat(source.def.testsAlways||[]).filter(function(test){
+          var needs=(source.def.testIf||{})[test],hypothesis=(source.def.testFor||{})[test];
+          if(needs&&!needs.some(function(id){return basis.some(function(it){return it.id===id;});}))return false;
+          if(hypothesis&&source.hyp.indexOf(hypothesis)<0)return false;
+          return true;
+        });
+        if(tests.length)complexMinimum=complexMinimum.concat(contribution(native(tests,false),1,'Первая линия активного комплекса «'+source.def.title+'»',null,basis));
+      });
+      if(complexMinimum.length){d.tests=nosoTests(d.tests.concat(complexMinimum));d.testLines=true;}
       // Решение эксперта 11.10.2026: обследование по самой жалобе (KB.LISTS.complaintTests) выдаётся всегда, какой бы ни была
       // степень её нозологии: «повышение АД до 140/90 мм рт. ст. и более» — СМАД.
       var CT = (KB.LISTS || {}).complaintTests || {}, extra = [];
-      (d.members || []).forEach(function (mm) { var it = mm.it; if (CT[it.id] && !it.family && it.s1 && it.s1.keep && it.s2 && it.s2.keep) extra = extra.concat(contribution(CT[it.id], 1, it.spec.label, null, [it])); });
+      (d.members || []).forEach(function (mm) { var it = mm.it; if (CT[it.id] && it.spec && it.spec.home===d.id && !it.family && !(it.agreed&&it.agreed.id==='single-elevated-bp-needs-confirmation') && it.s1 && it.s1.keep && it.s2 && it.s2.keep) extra = extra.concat(contribution(CT[it.id], 1, it.spec.label, null, [it])); });
       // A symptom-bound minimum belongs to its specialty and is not discarded by
       // a different problem having the best grade in that same specialty.
       var scopedCT=((KB.LISTS||{}).complaintTestsByDirection||{})[d.id]||{};
-      (d.members||[]).forEach(function(mm){var it=mm.it;if(scopedCT[it.id]&&!it.family&&isCurItem(it)&&it.s2&&it.s2.keep){extra=extra.concat(contribution(scopedCT[it.id], 1, it.spec.label, null, [it]));d.testLines=true;}});
+      (d.members||[]).forEach(function(mm){var it=mm.it;if(scopedCT[it.id]&&!it.family&&isCurItem(it)&&it.s2&&it.s2.keep&&!(it.agreed&&it.agreed.noComplaintTests)){extra=extra.concat(contribution(scopedCT[it.id], 1, it.spec.label, null, [it]));d.testLines=true;}});
       if (extra.length) d.tests = nosoTests(d.tests.concat(extra));
       // Обследование только при своём основании в анкете (KB.LISTS.testNeeds): видео-ЭЭГ-мониторинг — при жалобе
       // «терял сознание с судорогами», прямо названной эпилепсии / эписиндроме или снохождении (решение эксперта 11.10.2026).
@@ -1934,7 +2415,7 @@
       if (nt.length) { var base = nosoTests(nt).length; d.tests = d.tests.filter(function (t) { return nosoTests(nt.concat([t])).length > base; }); }
       if (opts && opts.compareStudyDirection === d.id) {
         d.studyComparison = compareStudyPlans(d, function (profile) {
-          return native(nosoOf(profile).tests || [], false);
+          return applicableProfileTests(profile,nosoOf(profile).tests);
         }, allowed, nt);
       }
     });
@@ -1950,8 +2431,20 @@
     blocks.forEach(function (b) { b.items.forEach(function (it) { if (!it.family) all.push(it); }); });
     return rules.filter(function (r) {
       return !all.some(function (it) {
-        return (r.ids || []).some(function (x) { return x.id === it.id && (!x.re || x.re.test(it.text || '')); }) ||
-          (r.named || []).indexOf(it.id) >= 0 && isNamedFor({}, it);
+        var idEvidence=(r.ids||[]).some(function(x){
+          if(x.id!==it.id)return false;
+          if(x.unitScoped){
+            var units=(it.units||[]).map(function(unit){return (unit.t||[]).join(' ');});
+            if(!units.length)units=[it.text||''];
+            return units.some(function(text){
+              var historical=!!(x.historicalOnly&&x.historicalOnly.test(text));
+              var explicitlyCurrent=/(?:сейчас|в\s+настоящее\s+время|до\s+сих\s+пор|продолжа[а-яё]*|по\s+сей\s+день|последн[а-яё]*\s+раз[^.;·]{0,30}(?:сегодня|вчера|дн[яей]|недел|месяц|в\s+этом\s+году))/i.test(text);
+              return (!x.re||x.re.test(text))&&(!historical||explicitlyCurrent);
+            });
+          }
+          return !x.re||x.re.test(it.text||'');
+        });
+        return idEvidence||(r.named||[]).indexOf(it.id)>=0&&isNamedFor({},it);
       });
     }).map(function (r) { return r.test; });
   }
@@ -2000,10 +2493,10 @@
   function nosoName0(n) { return String(n).replace(/\s*\([^)]*\)/g, '').trim(); }
 
   function initializeContext(text, KB) {
-    KB_LISTS = KB.LISTS || null; ICD_EXPAND = KB.icdExpand || null;
+    ACTIVE_KB = KB; KB_LISTS = KB.LISTS || null; ICD_EXPAND = KB.icdExpand || null; QUESTIONNAIRE_SCHEMA = KB.questionnaireSchema || [];
     // Правила по всему тексту анкеты (операции, травмы, объяснения) видят коды МКБ-10 с расшифровкой.
     var textX = icdX(text); CUR_TEXT = textX;
-    if (KB.LISTS) { ONCE_SIGNIFICANT = KB.LISTS.onceSignificant || ONCE_SIGNIFICANT; FUNC_IDS = KB.LISTS.funcIds || FUNC_IDS; SUPPORT_IDS = KB.LISTS.supportIds || SUPPORT_IDS; SAME_SYM = KB.LISTS.sameSym || SAME_SYM; }
+    if (KB.LISTS) { ONCE_SIGNIFICANT = KB.LISTS.onceSignificant || ONCE_SIGNIFICANT; SUPPORT_IDS = KB.LISTS.supportIds || SUPPORT_IDS; SAME_SYM = KB.LISTS.sameSym || SAME_SYM; }
   }
   function prepare(text, KB, notes) {
     initializeContext(text, KB);
@@ -2023,6 +2516,10 @@
     if(KB.agreedQuestions)questions=questions.concat(KB.agreedQuestions(blocks));
     var questionResolution=Answers.questions(questions,blocks);
     questions=questionResolution.questions;
+    // Different profiles can request the same missing fact (for example corrected
+    // visual acuity). Show one question and retain all source references.
+    var questionByText={};
+    questions=questions.filter(function(q){var key=String(q.text||'').toLowerCase().replace(/\s+/g,' ').trim();if(!questionByText[key]){questionByText[key]=q;q.refs=q.refs||[];q.types=q.types||[q.type].filter(Boolean);if(q.ref)q.refs.push(q.ref);return true;}var kept=questionByText[key];if(q.type&&kept.types.indexOf(q.type)<0)kept.types.push(q.type);if(q.ref&&!(kept.refs||[]).some(function(ref){return ref.block===q.ref.block&&ref.item===q.ref.item;})){kept.refs=kept.refs||[];kept.refs.push(q.ref);}return false;});
     // Проверка «изменит ли ответ итог» сравнивает только направления и их степени — остальное не считается.
     if (opts && opts.tierOnly) return { directions: dirs };
     var removed = stageRemoved(KB, blocks, clist, dirs);
@@ -2048,7 +2545,7 @@
   // («ЭЭГ (в т.ч. с депривацией сна)» и «ЭЭГ — при наличии приступов», «ЭГДС» и «ФГДС по показаниям»):
   // перечни через запятую разбиваются, у каждого обследования выделяется основа (без уточнений, с учётом синонимов),
   // одинаковые основы сливаются в одну строку, уточнения сохраняются в скобках.
-  var TEST_SYN = [[new RegExp("(?<![а-яё])фгдс(?![а-яё])", "i"), 'ЭГДС'], [new RegExp("(?<![а-яё])экг\\s+в\\s+12\\s+отведениях", "i"), 'ЭКГ (в 12 отведениях)'], [/биохимическ[а-яё]*\s+анализ\s+крови/i, 'биохимия крови'], [/холтеровск[а-яё]*\s+мониторировани[а-яё]*(\s+экг)?/i, 'суточное мониторирование ЭКГ (Холтер)']];
+  var TEST_SYN = [[/(?<![а-яё])фгдс(?![а-яё])/i, 'ЭГДС'], [/(?<![а-яё])экг\s+в\s+12\s+отведениях/i, 'ЭКГ (в 12 отведениях)'], [/биохимическ[а-яё]*\s+анализ\s+крови/i, 'биохимия крови'], [/холтеровск[а-яё]*\s+мониторировани[а-яё]*(\s+экг)?/i, 'суточное мониторирование ЭКГ (Холтер)']];
   function splitTop(t, sep) {
     var out = [], d = 0, cur = '', colon = false;
     for (var i = 0; i < t.length; i++) {
@@ -2064,7 +2561,9 @@
   var TEST_START = /^(холтер|суточн|эхокг|экг|ээг|смад|узи|удс|уздс|мрт|кт|рентген|осмотр|посев|эгдс|колоноскоп|спирометр|аудиометр|тимпаномет)/i;
   function testParts(t) {
     var parts = [];
-    splitTop(t, ', ').forEach(function (p) {
+    // Оборот после запятой уточняет условия исследования, а не задаёт новый тест.
+    var compound = /^(?:измерение глюкозы крови во время эпизода|рентгенография [^,]+,\s*угол кифоза)/i.test(t);
+    (compound ? [t] : splitTop(t, ', ')).forEach(function (p) {
       // «ЭКГ и холтеровское мониторирование …» — два обследования; «осмотр оториноларинголога и невролога» — одно.
       var sub = splitTop(p, ' и ');
       // «осмотр оториноларинголога и невролога» — два осмотра.
@@ -2072,8 +2571,12 @@
       if (exam && / и /.test(exam[1]) && !/[(:]/.test(exam[1])) { exam[1].split(/\s+и\s+/).forEach(function (x) { parts.push('осмотр ' + x.trim()); }); return; }
       if (sub.length > 1 && sub.slice(1).every(function (x) { return TEST_START.test(x); })) parts = parts.concat(sub); else parts.push(p);
     });
-    return parts.map(function (p) { TEST_SYN.forEach(function (r) { p = p.replace(r[0], r[1]); }); return p; });
+    return parts.map(function (p) {
+      TEST_SYN.forEach(function (r) { p = p.replace(r[0], r[1]); });
+      return /^глюкоза(?:\s+(?:плазмы|крови))?\s+натощак$/i.test(p.trim()) ? 'глюкоза плазмы натощак' : p;
+    });
   }
+  function imagingTest(t) { return /^(?:МРТ|КТ|УЗИ|рентгенография)(?:$|\s)/i.test(String(t)); }
   function testBase(p) {
     p=p.replace(/^(МРТ|КТ|рентгенография)\s+(пораж[её]нн(?:ого|ых)\s+отдел(?:а|ов))\s+позвоночника/i,'$1 позвоночника ($2)');
     var q = [], base = p;
@@ -2091,7 +2594,7 @@
     var order = [], map = {};
     (list || []).forEach(function (t) {
       testParts(String(t)).forEach(function (p) {
-        var b = testBase(p);
+        var b = imagingTest(p) ? {key:'imaging:'+p.toLowerCase().replace(/ё/g,'е').replace(/\s+/g,' ').trim(),base:p,q:[],cond:false,ind:false} : testBase(p);
         if (!b.key) return;
         var e = map[b.key];
         if (!e) { e = map[b.key] = { base: b.base, q: [], uncond: false }; order.push(b.key); }
@@ -2127,16 +2630,16 @@
     var out = [];
     list.forEach(function (t) {
       var p = parts(t);
-      if (out.some(function (o) { var q = parts(o); return p.every(function (x) { return q.indexOf(x) >= 0; }); })) return;
+      if (out.some(function (o) { var q = parts(o); return imagingTest(t)||imagingTest(o) ? norm(t)===norm(o) : p.every(function (x) { return q.indexOf(x) >= 0; }); })) return;
       var i = -1;
-      out.forEach(function (o, j) { var q = parts(o); if (i < 0 && q.every(function (x) { return p.indexOf(x) >= 0; })) i = j; });
+      out.forEach(function (o, j) { var q = parts(o); if (i < 0 && !imagingTest(t) && !imagingTest(o) && q.every(function (x) { return p.indexOf(x) >= 0; })) i = j; });
       if (i >= 0) { out[i] = t; out = out.filter(function (o, j) { if (j === i) return true; var q = parts(o); return !q.every(function (x) { return p.indexOf(x) >= 0; }); }); }
       else out.push(t);
     });
     // Одно обследование с разными уточнениями в скобках — одной строкой: «МРТ головного мозга (эпилептический протокол; с ангиорежимом)».
     var merged = [], at = {};
     out.forEach(function (t) {
-      var m = String(t).match(/^(.*?)\s*\((.*)\)\s*$/), base = norm(m ? m[1] : t), q = m ? m[2] : '';
+      var m = String(t).match(/^(.*?)\s*\((.*)\)\s*$/), base = imagingTest(t)?norm(t):norm(m ? m[1] : t), q = m ? m[2] : '';
       if (at[base] === undefined) { at[base] = merged.length; merged.push({ base: m ? m[1] : t, q: q ? [q] : [] }); }
       else if (q && merged[at[base]].q.indexOf(q) < 0) merged[at[base]].q.push(q);
     });
@@ -2144,7 +2647,7 @@
     // Перечни с одинаковым первым пунктом — одной строкой: «ТТГ, свободный Т4» + «ТТГ, антитела к ТПО» → «ТТГ, свободный Т4, антитела к ТПО».
     var res = [], head = {};
     merged.forEach(function (t) {
-      var items = /\(/.test(t) ? [t] : t.split(/,\s*/), h = norm(items[0]);
+      var items = imagingTest(t)||/\(/.test(t) ? [t] : t.split(/,\s*/), h = norm(items[0]);
       if (items.length > 1 && head[h] !== undefined) {
         var cur = res[head[h]].split(/,\s*/);
         items.slice(1).forEach(function (it) { if (cur.map(norm).indexOf(norm(it)) < 0) cur.push(it); });
@@ -2154,6 +2657,6 @@
     return res;
   }
   function evidenceState(it){var probe=Object.assign({},it);delete probe.agreed;probe.s1=stage1(probe);var s2=probe.s1.keep?stage2(probe):{keep:false};var facts=probe.contextFacts||readContext(probe);return {s1:probe.s1,s2:s2,current:!!facts.current&&!facts.resolved};}
-  var Engine = { prepare:prepare, readContext:readContext, evidenceState:evidenceState, run: run, parse: parse, segment: segment, fixTypos: fixTypos, dedupeTests: dedupeTests, nosoTests: nosoTests };
+  var Engine = { profileAdmission:profileAdmission, prepare:prepare, readContext:readContext, evidenceState:evidenceState, run: run, parse: parse, segment: segment, fixTypos: fixTypos, dedupeTests: dedupeTests, nosoTests: nosoTests };
   if (typeof module !== 'undefined' && module.exports) module.exports = Engine; else root.RulesEngine = Engine;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -1,8 +1,8 @@
 /* V2 orchestrator: recognition -> structured facts -> verified clinical rules. */
 (function(root){
-  var Core,Language,V1,Forms,Context,Agreed;
-  if(typeof module!=='undefined'&&module.exports){Core=require('./rules-engine');Language=require('./language');V1=require('./engine-v1');Forms=require('./form-aliases');Context=require('./context');Agreed=require('./agreed-rules');}
-  else{Core=root.RulesEngine;Language=root.Language;V1=root.Engine;Forms=root.FormAliases;Context=root.ComplaintContext;Agreed=root.AgreedRules;}
+  var Core,Language,V1,Forms,Context,Agreed,Anatomy,Questionnaire;
+  if(typeof module!=='undefined'&&module.exports){Core=require('./rules-engine');Language=require('./language');V1=require('./engine-v1');Forms=require('./form-aliases');Context=require('./context');Agreed=require('./agreed-rules');Anatomy=require('./study-anatomy');Questionnaire=require('./data/questionnaire');}
+  else{Core=root.RulesEngine;Language=root.Language;V1=root.LegacyEngine;Forms=root.FormAliases;Context=root.ComplaintContext;Agreed=root.AgreedRules;Anatomy=root.StudyAnatomy;Questionnaire=root.QuestionnaireSchema||[];}
   function inputValue(value){
     if(typeof value!=='string'||value.trim().charAt(0)!=='{')return value;
     try {
@@ -17,17 +17,18 @@
     if (projection) text=projection.text;
     KB=Forms.apply(KB);if(!opts||opts.agreed!==false)KB=Agreed.apply(KB);var sharedKB=KB;
     var noteContext=Context.prepareNotes(KB,notes,Core);notes=noteContext.notes;
-    var context=Context.create(text,KB,notes),view={};context.reviews.push.apply(context.reviews,noteContext.reviews);Object.keys(KB).forEach(function(k){view[k]=KB[k];});if (projection) {
+    text=Context.correctedAnswers(text);
+    var context=Context.create(text,KB,notes),view={};context.reviews.push.apply(context.reviews,noteContext.reviews);Object.keys(KB).forEach(function(k){view[k]=KB[k];});view.questionnaireSchema=Questionnaire||[];if (projection) {
       var cursor=0;
       view.questionRanges=projection.sources.reduce(function(rows,row){
         var at=text.indexOf(row.text,cursor);
-        if(at>=0){cursor=at+row.text.length;rows.push({start:at,end:cursor,row:row});}
+        if(at>=0){cursor=at+row.text.length;var schema=Questionnaire.filter(function(q){return q.questionId===row.question_id;});var questionText=schema.length?schema[0].question:'';rows.push({start:at,end:cursor,row:Object.assign({},row,{questionText:questionText,answerContextOnly:/когда\s+было\s+установлено\s+заболевание|как\s+часто\s+происходят\s+обострения/i.test(questionText)})});}
         return rows;
       },[]);
     }
     view.contextGate=context.process;view.contextComment=context.commentTarget;KB=view;
     if(!opts||opts.agreed!==false)KB.agreedPrepare=function(p){Agreed.prepare(text,KB,p,Core);};
-    var prepared=Core.prepare(text,KB,notes);Context.cleanUnknown(prepared,context.reviews,text);
+    var prepared=Core.prepare(text,KB,notes);Context.cleanUnknown(prepared,context.reviews,text,KB.questionRanges);
     var language=Language.attach(text,KB,prepared,Core.readContext),options={};
     Object.keys(opts||{}).forEach(function(k){if(k!=='prepared')options[k]=opts[k];});options.prepared=prepared;
     var result=Core.run(Context.clinicalText(text,context.reviews),KB,notes,options);
@@ -77,6 +78,7 @@
     }));
   }
   function compare(text,KB,notes,opts){
+    if (!V1 && root.ComplaintBoot) return root.ComplaintBoot.load('legacy').then(function () { V1=root.LegacyEngine; if (!V1) throw new Error('Компонент сравнения не запустился.'); return compare(text,KB,notes,opts); });
     text=inputValue(text);var legacy=clinicalView(V1.run(typeof text==='string'?text:text.text,KB,notes)),modern=clinicalView(run(text,KB,notes,opts));
     var fields=['directions','blocks','complexes','questions','removed','funnel','unknownTotal'],differences=[];
     fields.forEach(function(field){if(JSON.stringify(legacy[field])!==JSON.stringify(modern[field]))differences.push(field);});
@@ -84,7 +86,35 @@
       v1:{directions:legacy.directions.map(function(d){return {id:d.id,tier:d.tier};}),unknown:legacy.unknownTotal},
       v2:{directions:modern.directions.map(function(d){return {id:d.id,tier:d.tier};}),unknown:modern.unknownTotal}};
   }
-  var api={run:run,compare:compare,clinicalView:clinicalView};
+  var api={studyBelongs:Agreed.studyBelongs,run:run,compare:compare,clinicalView:clinicalView};
   ['parse','segment','fixTypos','dedupeTests','nosoTests'].forEach(function(name){api[name]=Core[name];});
+  function coagulationFactors(list){
+    var out=[],prefix='Активность фактора свёртывания ';
+    (list||[]).forEach(function(t){
+      var m=/^активность факторов св[её]ртывания\s+([IVX]+(?:\s*,\s*[IVX]+)+)$/i.exec(t);
+      if(m){m[1].split(/\s*,\s*/).forEach(function(n){out.push(prefix+n.toUpperCase());});return;}
+      if(/^[IVX]+$/.test(t)&&out.length&&/^активность фактор(?:а|ов) св[её]ртывания\s+[IVX]+$/i.test(out[out.length-1])){
+        out.push(prefix+t);return;
+      }
+      out.push(t.replace(/^активность факторов св[её]ртывания\s+([IVX]+)$/i,prefix+'$1'));
+    });
+    return out;
+  }
+  function immunoglobulinClasses(list){
+    var out=[],continuation=false;
+    function className(letter){return 'Ig'+letter.toUpperCase().replace(/[АЕМ]/g,function(c){return ({'А':'A','Е':'E','М':'M'})[c];});}
+    (list||[]).forEach(function(t){
+      var m=/^иммуноглобулин(?:ы|\s+класса)\s+([AEMGDАЕМ](?:\s*,\s*[AEMGDАЕМ])*)$/i.exec(t);
+      if(m){
+        m[1].split(/\s*,\s*/).forEach(function(c){out.push(className(c));});
+        continuation=true;return;
+      }
+      if(continuation&&/^[AEMGDАЕМ]$/i.test(t)){out.push(className(t));return;}
+      continuation=false;out.push(t);
+    });
+    return out;
+  }
+  api.dedupeTests=function(list,canon){return Anatomy.dedupe(Core.dedupeTests(coagulationFactors(immunoglobulinClasses(list)),canon));};
+  api.nosoTests=function(list){return Anatomy.dedupe(Core.nosoTests(list));};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.Engine=api;
 })(typeof window!=='undefined'?window:globalThis);
