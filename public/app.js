@@ -1,5 +1,5 @@
 (function () {
-  var APP_BUILD = 'v4-release-50';
+  var APP_BUILD = 'v4-release-51';
   if (!window.ComplaintBoot || typeof window.ComplaintBoot.check !== 'function') {
     var startupMessage = 'Не удалось запустить приложение: обновите страницу для загрузки согласованной версии файлов.';
     var startupStatus = document.getElementById('status');
@@ -359,7 +359,42 @@
     if (lastFocus && lastFocus.focus) lastFocus.focus();
   }
   // Одно редактируемое значение используется панелью и обеими кнопками копирования.
-  var editedSummary = null;
+  var editedSummary = null, generatedSummary='';
+  // Only replace generated study lists. Complaint paragraphs may have been
+  // rewritten, deleted or extended with arbitrary lines in either editor.
+  function updateEditedStudies(){
+    var next=summaryText(last,selectedStudies);
+    if(editedSummary!==null){
+      editedSummary=mergeStudyLists(editedSummary,generatedSummary,next);
+    }
+    generatedSummary=next;
+  }
+  function mergeStudyLists(draft,before,after){
+    var heading='Выбранные исследования';
+    function blocks(text){
+      return text.split('\n'+heading+'\n').slice(1).map(function(part){
+        return part.split(/\n\n(?!Вторая линия:)/)[0];
+      });
+    }
+    var updated=blocks(after),cursor=0;
+    blocks(before).forEach(function(old,i){
+      var at=draft.indexOf(heading+'\n',cursor);
+      if(at<0)return;
+      var start=at+heading.length+1;
+      cursor=start;
+      if(updated[i]===old||!draft.startsWith(old,start))return;
+      draft=draft.slice(0,start)+updated[i]+draft.slice(start+old.length);
+      cursor=start+updated[i].length;
+    });
+    var prevEnd=before.indexOf('\n\n'+psychHeading),nextEnd=after.indexOf('\n\n'+psychHeading);
+    var tail=nextEnd<0?'':after.slice(nextEnd);
+    if(prevEnd>=0){
+      var pos=draft.lastIndexOf(before.slice(prevEnd));
+      if(pos>=0)draft=draft.slice(0,pos)+draft.slice(pos+before.length-prevEnd);
+      else if(draft.includes(psychHeading))return draft;
+    }
+    return draft+tail;
+  }
   function currentSummary() { return editedSummary !== null ? editedSummary : (last ? summaryText(last, selectedStudies) : ''); }
   function hideSummary() {
     $('summary-panel').hidden = true;
@@ -559,7 +594,7 @@
     var general=records.some(function(n){return !(n.forms||[]).length;});
     return 'Основание дополнительных исследований: '+sources.map(function(t){return '«'+t+'»';}).join(', ')+'. '+(general?'Применён общий протокол системных заболеваний соединительной ткани и васкулитов. ':'')+(purposes.length?'Цель: '+purposes.join('; ')+'.':'');
   }
-  function dirText(s,n,selection) {
+  function dirText(s,n,selection,extras) {
     var copySymptoms=preparationText(s)||complaintParagraph(s.complaints)||'Жалобы не указаны.';
     var L=[n+'. '+(copySpecialties[s.id]||s.title),'Жалобы для подготовки к приему:',
       '   '+copySymptoms,'','Выбранные исследования'];
@@ -570,6 +605,13 @@
     var written=0;
     ['primary','additional'].forEach(function(line){
       var studies=selected[line];
+      if(s.id==='psych' && extras){
+        studies=studies.filter(function(study){
+          if(studyGroupType(study,'psych')!=='Другие исследования')return true;
+          extras.push(study);
+          return false;
+        });
+      }
       if(line==='additional'&&studies.length)L.push('','Вторая линия:');
       studyCopyLines(studies,s.id).forEach(function(study){
         L.push('   - '+StudyNames.explain(study));
@@ -626,15 +668,127 @@
       .replace(/(я что-то не сделал),\s*я чем-то заражусь,\s*я сделаю ошибку,\s*у меня есть/gi, '$1; я чем-то заражусь; я сделаю ошибку; у меня есть')
       .replace(/и т\.п\.?/gi, 'и т. п.');
   }
+  var chemistryTitle='Биохимический анализ крови';
+  var chemistryGroups=[
+    ['Белки и обмен веществ',['Общий белок','Альбумин','Глюкоза','Мочевая кислота','Креатинин','Мочевина','Цистатин C']],
+    ['Печень и поджелудочная железа',['АЛТ','АСТ','ГГТ','Щелочная фосфатаза','Билирубин общий','Билирубин прямой','Билирубин непрямой','Жёлчные кислоты','Амилаза общая','Амилаза панкреатическая','Липаза']],
+    ['Липидный обмен',['Холестерин общий','Холестерин ЛПНП','Холестерин ЛПВП','Триглицериды','Аполипопротеин A1','Аполипопротеин B','Липопротеин (а)']],
+    ['Обмен железа',['Железо сыворотки','Ферритин','Трансферрин','ОЖСС','Насыщение трансферрина железом']],
+    ['Другие показатели',['С-реактивный белок','ЛДГ','Креатинкиназа','Холинэстераза','Церулоплазмин','Гомоцистеин']]
+  ];
+  var electrolyteTitle='Электролиты крови';
+  var electrolyteGroups=[
+    ['Электролиты',['Натрий','Калий','Хлориды','Бикарбонат']],
+    ['Минеральный обмен',['Магний','Кальций общий','Кальций ионизированный','Фосфор неорганический']]
+  ];
+  var labProfiles=new Set(['gastro','urol','cardio','endo','rheum','hemat','infect','onco','derm']);
+  var labAliases={
+    'натрий сыворотки':'Натрий','калий сыворотки':'Калий','хлор':'Хлориды','хлор крови':'Хлориды',
+    'фосфор крови':'Фосфор неорганический','фосфаты':'Фосфор неорганический','магний сыворотки':'Магний',
+    'общий кальций':'Кальций общий','ионизированный кальций':'Кальций ионизированный',
+    'alt':'АЛТ','ast':'АСТ','фосфор':'Фосфор неорганический','альбумин крови':'Альбумин','магний крови':'Магний',
+    'калий крови':'Калий','натрий крови':'Натрий','кальций крови':'Кальций общий',
+    'кальций':'Кальций общий','глюкоза крови':'Глюкоза','билирубин':'Билирубин общий',
+    'амилаза':'Амилаза общая','щф':'Щелочная фосфатаза','сывороточное железо':'Железо сыворотки',
+    'срб':'С-реактивный белок','креатинкиназа (кфк)':'Креатинкиназа',
+    'кальций общий и ионизированный':'Кальций общий и ионизированный',
+    'билирубин с фракциями':'Билирубин с фракциями','билирубин общий и непрямой':'Билирубин общий и непрямой',
+    'глюкоза плазмы натощак':'Глюкоза плазмы натощак','липидный профиль':'Липидный профиль',
+    'ионизированный кальций (фактор iv)':'Ионизированный кальций (фактор IV)'
+  };
+  chemistryGroups.concat(electrolyteGroups).forEach(function(group){
+    group[1].forEach(function(label){labAliases[label.toLowerCase()]=label;});
+  });
+  // Match whole names only: urine, CSF, calculated GFR and specialised tests stay separate.
+  function labName(name){
+    var key=name.trim().toLowerCase().replace(/ё/g,'е')
+      .replace(/^анализ крови на /,'')
+      .replace(/^(натрий|калий|магний|кальций|фосфор|хлориды|хлор|кальций общий|кальций ионизированный|фосфор неорганический) (?:крови|в крови|в сыворотке крови|в плазме крови|сыворотки)$/,'$1');
+    if(/^(биохимия крови|биохимический анализ крови)$/.test(key))return chemistryTitle;
+    if(/^(электролиты( крови)?|анализ крови на электролиты)$/.test(key))return electrolyteTitle;
+    return Object.prototype.hasOwnProperty.call(labAliases,key)?labAliases[key]:null;
+  }
+  var labPanels=[
+    {title:chemistryTitle,groups:chemistryGroups},
+    {title:electrolyteTitle,groups:electrolyteGroups}
+  ];
+  function labPanelFor(name){
+    if(!name)return null;
+    if(name===electrolyteTitle||/^(?:Кальций |Ионизированный кальций)/.test(name))return labPanels[1];
+    if(electrolyteGroups.some(function(group){return group[1].includes(name);}))return labPanels[1];
+    return labPanels[0];
+  }
+  // Extra profiles get an unchecked panel. Only original orders are preselected.
+  function groupLabStudies(id,plan,assigned,panel){
+    var choices=[],extra=[],lines=Object.create(null),defaultLine=null;
+    var offered=labProfiles.has(id),title=panel.title;
+    ['primary','additional'].forEach(function(line){
+      plan[line]=plan[line].filter(function(study){
+        var name=labName(study);
+        if(labPanelFor(name)!==panel)return true;
+        offered=true;
+        var names=[name];
+        if(name==='Кальций общий и ионизированный')names=['Кальций общий','Кальций ионизированный'];
+        if(name==='Билирубин общий и непрямой')names=['Билирубин общий','Билирубин непрямой'];
+        if(names.length===1&&name!==title&&!panel.groups.some(function(g){return g[1].includes(name);}))extra.push(name);
+        if(assigned[line].includes(study)){
+          if(!defaultLine)defaultLine=line;
+          names.forEach(function(label){
+            if(label!==title&&!choices.includes(label)){choices.push(label);lines[label]=line;}
+          });
+        }
+        return false;
+      });
+    });
+    if(!offered)return;
+    var line=defaultLine||'primary',key=studyKey(id,line,title);
+    plan[line].push(title);
+    selectedStudies[key]=!!defaultLine;
+    selectedStudies.panels[key]={panel:panel,choices:choices,extra:Array.from(new Set(extra)),lines:lines};
+  }
+  function labPanelControl(key){
+    var state=selectedStudies.panels[key],choices=state.choices;
+    var sections=state.panel.groups.slice();
+    if(state.extra.length)sections.unshift(['Из перечня направления',state.extra]);
+    var rows=sections.map(function(group){
+      return '<fieldset><legend>'+esc(group[0])+'</legend>'+group[1].map(function(name){
+        return '<label class="study-option"><input type="checkbox" value="'+esc(name)+'"'+
+          (choices.includes(name)?' checked':'')+'><span>'+esc(name)+'</span></label>';
+      }).join('')+'</fieldset>';
+    }).join('');
+    return '<div class="lab-panel"><label class="study-option"><input type="checkbox" data-study="'+esc(key)+'"'+
+      (selectedStudies[key]?' checked':'')+'><span>'+state.panel.title+'</span></label>'+
+      '<div class="lab-list"'+(selectedStudies[key]?'':' hidden')+'>'+rows+'</div></div>';
+  }
   function selectedForDirection(id,plan,selection){
     var options=withCustomStudies(id,plan);
+    var panels=[];
     function chosen(line){
-      return options[line].filter(function(t){return selection[studyKey(id,line,t)];})
-        .map(function(t){return selection.variants && selection.variants[studyKey(id,line,t)] || t;});
+      var picked=[];
+      options[line].forEach(function(t){
+        var key=studyKey(id,line,t);
+        if(!selection[key])return;
+        if(selection.panels&&selection.panels[key]){
+          panels.push({line:line,state:selection.panels[key]});
+        }else picked.push(selection.variants && selection.variants[key] || t);
+      });
+      return picked;
     }
-    return {primary:chosen('primary'),additional:chosen('additional')};
+    var result={primary:chosen('primary'),additional:chosen('additional')};
+    // A single control can contain tests from both original lines.
+    panels.forEach(function(panel){
+      var state=panel.state;
+      if(!state.choices.length)result[panel.line].push(state.panel.title);
+      ['primary','additional'].forEach(function(line){
+        var names=state.choices.filter(function(name){return (state.lines[name]||panel.line)===line;});
+        if(names.length)result[line].push(state.panel.title+' ('+names.join(', ')+')');
+      });
+    });
+    return result;
   }
+  var psychHeading='По результатам разбора психиатрического направления дополнительно рекомендуется пройти:';
   function summaryText(r,selection) {
+    var extras=[];
     var d = new Date();
     var date = ('0' + d.getDate()).slice(-2) + '.' + ('0' + (d.getMonth() + 1)).slice(-2) + '.' + d.getFullYear();
     var L = ['ПОДГОТОВКА К ПРИЕМУ', 'Дата: ' + date];
@@ -644,7 +798,7 @@
       var list = r.directions.filter(function (d) { return d.tier === g[0]; });
       if (!list.length) return;
       L.push('', g[1]);
-      list.forEach(function (dir, i) { L.push('', dirText(dirSummary(dir), i + 1, selection)); });
+      list.forEach(function (dir, i) { L.push('', dirText(dirSummary(dir), i + 1, selection,extras)); });
     });
     var referralLines=r.directions.filter(function(dir){return dir.tier<3&&copyReferralTo[dir.id];}).map(function(dir){
       var complaints=preparationText(dirSummary(dir));
@@ -652,6 +806,10 @@
     }).filter(Boolean);
     if(referralLines.length)L.push('','ПОДГОТОВКА К ПРИЕМУ ТЕРАПЕВТА ДЛЯ НАПРАВЛЕНИЯ К СПЕЦИАЛИСТАМ',referralLines.join('\n\n'));
     if(r.screeningFollowup)L.push('', 'РЕКОМЕНДАЦИЯ ПО ШКАЛАМ', r.screeningFollowup);
+    if(extras.length){
+      L.push('',psychHeading);
+      studyCopyLines(Array.from(new Set(extras)),'psych').forEach(function(study){L.push('   - '+StudyNames.explain(study));});
+    }
     return copyGrammarText(clean(L.join('\n')));
   }
 
@@ -780,6 +938,7 @@
   function selectableStudyPlan(result) {
     if(result===selectablePlanResult)return selectablePlan;
     var plan = {}, automatic=selectionAutomaticPlan(result);
+    if(!selectedStudies.panels)selectedStudies.panels=Object.create(null);
     result.directions.filter(function(d){return d.tier < 3;}).forEach(function(d) {
       var s=dirSummary(d), first=(s.tests||[]).slice(), second=(s.tests2||[]).slice();
       (s.named||[]).forEach(function(n) {
@@ -808,6 +967,7 @@
         primary:assigned.primary.concat(available.primary.filter(availableOnly).map(defaultOption)),
         additional:assigned.additional.concat(available.additional.filter(availableOnly).map(defaultOption))
       };
+      labPanels.forEach(function(panel){groupLabStudies(d.id,plan[d.id],assigned,panel);});
     });
     selectablePlanResult=result; selectablePlan=plan;
     return plan;
@@ -834,6 +994,7 @@
   }
   function studyKey(id, line, study) { return JSON.stringify([id,line,study]); }
   function studyGroupType(study,id) {
+    if(study.startsWith(chemistryTitle)||study.startsWith(electrolyteTitle))return 'Анализы';
     var t=String(study).trim();
     if(id==='rheum'&&/^капилляроскопи/i.test(t))return 'УЗИ и допплерография';
     if(/^(?:УЗИ|УЗДС|УЗДГ|ТРУЗИ|трансректальное УЗИ|транскраниальная сонография|эластография печени|ультразвуков)/i.test(t))return 'УЗИ и допплерография';
@@ -904,6 +1065,7 @@
           var study=item.study,line=item.line,key=studyKey(d.id,line,study);
           if (!(key in selectedStudies)) selectedStudies[key]=
             !!(automatic[d.id] && automatic[d.id][line].indexOf(study)!==-1);
+          if(selectedStudies.panels[key])return labPanelControl(key);
           var variants=StudyOptions.optionsFor(study);
           var current=selectedStudies.variants&&selectedStudies.variants[key]||study;
           if(d.id!=='gastro'&&variants[0]==='ФГДС'&&current!==variants[2])variants=variants.slice(0,2);
@@ -939,14 +1101,14 @@
     }).join('');
     return '<section class="v4-panel" aria-labelledby="v4-heading"><div class="v4-panel-head"><div><span class="v4-kicker">Рабочий итог</span>'+
       '<h2 id="v4-heading">Результат для копирования</h2></div><button class="btn primary" id="v4-copy" type="button">Скопировать итог</button></div>'+
-      '<p class="v4-hint">По умолчанию отмечены только назначения разборщика. Остальные исследования можно выбрать вручную. Изменение галочек обновляет текст и сбрасывает ручную правку.</p>'+
+      '<p class="v4-hint">По умолчанию отмечены только назначения разборщика. Остальные исследования можно выбрать вручную. При изменении галочек ваши правки в жалобах сохраняются.</p>'+
       '<div class="v4-label" id="v4-text-label">Текст для копирования</div><div id="v4-text" contenteditable="true" role="textbox" aria-multiline="true" aria-labelledby="v4-text-label" spellcheck="false"></div>'+
       '<div class="v4-label">Выбор исследований врачом</div><div class="study-groups">'+(groups||'<p>Нет направлений с предложенными исследованиями.</p>')+'</div></section>';
   }
   function summaryHtml(text) {
     return String(text).split('\n').map(function(line) {
       var safe=esc(line);
-      return /^\d+\.\s/.test(line) || /^(?:ПОДГОТОВКА К ПРИЕМУ|ПЕРСПЕКТИВНЫЕ НАПРАВЛЕНИЯ|СОМНИТЕЛЬНО-ПЕРСПЕКТИВНЫЕ НАПРАВЛЕНИЯ|ПОДГОТОВКА К ПРИЕМУ ТЕРАПЕВТА ДЛЯ НАПРАВЛЕНИЯ К СПЕЦИАЛИСТАМ)$/.test(line)
+      return line===psychHeading || /^\d+\.\s/.test(line) || /^(?:ПОДГОТОВКА К ПРИЕМУ|ПЕРСПЕКТИВНЫЕ НАПРАВЛЕНИЯ|СОМНИТЕЛЬНО-ПЕРСПЕКТИВНЫЕ НАПРАВЛЕНИЯ|ПОДГОТОВКА К ПРИЕМУ ТЕРАПЕВТА ДЛЯ НАПРАВЛЕНИЯ К СПЕЦИАЛИСТАМ)$/.test(line)
         ? '<strong>'+safe+'</strong>' : safe;
     }).join('<br>');
   }
@@ -954,12 +1116,13 @@
   function bindSelectionPanel() {
     var field=$('v4-text');
     if (!field) return;
+    generatedSummary=summaryText(last,selectedStudies);
     setRichSummary(field,currentSummary());
     field.addEventListener('input',function(){editedSummary=this.innerText;});
     var doctors=window.DoctorsView.mount(out);
     $('v4-copy').addEventListener('click',function(){copyText(currentSummary(),this,'Скопировать итог');});
     function rebuildPanel(){
-      editedSummary=null;
+      updateEditedStudies();
       var panel=out.querySelector('.v4-panel');
       var activeDoctor=panel.dataset.activeDoctor;
       panel.outerHTML=selectionPanel(last);
@@ -990,6 +1153,19 @@
         }))choices=StudyOptions.unique([name]);
         if(!customStudies[id])customStudies[id]={primary:[],additional:[]};
         choices.forEach(function(choice){
+          var marker=labName(choice),panel=labPanelFor(marker);
+          var panelKey=panel&&lines.map(function(source){return studyKey(id,source,panel.title);})
+            .find(function(key){return selectedStudies.panels[key];});
+          if(marker&&panelKey){
+            var state=selectedStudies.panels[panelKey];
+            if(marker!==panel.title&&!state.choices.includes(marker)){
+              state.choices.push(marker);
+              state.lines[marker]=line;
+              if(!panel.groups.some(function(g){return g[1].includes(marker);})&&!state.extra.includes(marker))state.extra.push(marker);
+            }
+            selectedStudies[panelKey]=true;
+            return;
+          }
           var matched=false;
           lines.forEach(function(source){
             var original=base[source].find(function(t){return StudyOptions.procedureKey(t,id)===StudyOptions.procedureKey(choice,id);});
@@ -1021,9 +1197,17 @@
         box.dispatchEvent(new Event('change',{bubbles:true}));
       });
     });
+    out.querySelectorAll('.lab-panel').forEach(function(panel){
+      var master=panel.querySelector('[data-study]'),list=panel.querySelector('.lab-list');
+      master.addEventListener('change',function(){list.hidden=!master.checked;});
+      list.addEventListener('change',function(){
+        selectedStudies.panels[master.dataset.study].choices=Array.from(list.querySelectorAll('input:checked'),function(box){return box.value;});
+        refreshStudySummary();
+      });
+    });
     function refreshStudySummary(){
       doctors.update();
-      editedSummary=null;
+      updateEditedStudies();
       var text=currentSummary();
       setRichSummary(field,text);
       if (!$('summary-panel').hidden) $('summary-text').value=text;
@@ -1035,6 +1219,9 @@
       var id=group.querySelector('.study-add').dataset.direction;
       var specialty=group.querySelector('summary span').textContent;
       function updateClearButton(){
+        group.querySelectorAll('.lab-panel').forEach(function(panel){
+          panel.querySelector('.lab-list').hidden=!panel.querySelector('[data-study]').checked;
+        });
         var hasChoice=!!group.querySelector('[data-study]:checked');
         if(hasChoice)cleared.delete(id);
         var caption=cleared.has(id)?'Вернуть галочки':'Снять галочки';

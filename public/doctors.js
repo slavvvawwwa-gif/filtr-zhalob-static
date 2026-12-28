@@ -91,7 +91,7 @@
     preview.setAttribute('aria-label','Общий итог');
     preview.append(panel.querySelector('.v4-panel-head'),field,panel.querySelector('.v4-hint'));
     preview.querySelector('h2').textContent='Общий итог';
-    preview.querySelector('.v4-hint').textContent='Изменение галочек сбросит ручную правку итога.';
+    preview.querySelector('.v4-hint').textContent='Можно дописывать жалобы во время разговора. При изменении галочек правки в жалобах сохраняются.';
     panel.querySelectorAll('.v4-label').forEach(label=>label.remove());
     field.setAttribute('aria-label','Редактируемый итог для копирования');
     field.removeAttribute('aria-labelledby');

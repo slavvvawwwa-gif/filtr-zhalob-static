@@ -219,3 +219,12 @@ body[data-density="normal"] .study-group>.study-type+.study-type{padding-top:8px
 #out:has(.v4-panel){scroll-margin-top:78px}
 @media(max-width:803px){.workspace:has(.inp.collapsed) .inp .inp-hd #toggle:not([hidden]){font-size:14px}#out:has(.v4-panel){scroll-margin-top:60px}}
 }
+
+/* Each lab panel counts as a single order in the direction. */
+.lab-panel:has([data-study]:checked){column-span:all;break-inside:auto}
+.lab-list[hidden]{display:none}
+.lab-list{border-left:2px solid var(--doctor);padding:4px 0 4px 10px;margin:3px 0 8px 12px}
+.lab-list fieldset{border:0;min-width:0;padding:0;margin:0 0 9px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,182px),1fr));gap:2px 6px}
+.lab-list legend{padding:5px 6px;color:var(--doctor);font-size:13px;font-weight:600}
+.lab-list .study-option{min-width:0;margin:0;white-space:normal}
+.lab-list input{flex:none}
