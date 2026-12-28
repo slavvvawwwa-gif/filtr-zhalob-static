@@ -1,5 +1,5 @@
 (function () {
-  var APP_BUILD = 'v4-release-53';
+  var APP_BUILD = 'v4-release-54';
   if (!window.ComplaintBoot || typeof window.ComplaintBoot.check !== 'function') {
     var startupMessage = 'Не удалось запустить приложение: обновите страницу для загрузки согласованной версии файлов.';
     var startupStatus = document.getElementById('status');
@@ -261,6 +261,7 @@
         '<div class="decision"><b>Решение о выборе направлений</b> из предоставленного перечня принимает ведущий врач.</div></section>';
 
     V2UI.bind(out, function(){return Engine.compare(src.value.trim(),KB,activeNotes());});
+    clearEditHistory();
     editedSummary = null;
     hideSummary();
     bindSelectionPanel();
@@ -400,7 +401,7 @@
     $('summary-panel').hidden = true;
     document.body.classList.remove('has-summary');
   }
-  function resetSummary() { hideSummary(); editedSummary = null; $('summary-text').value = ''; }
+  function resetSummary() { clearEditHistory(); hideSummary(); editedSummary = null; $('summary-text').value = ''; }
   function openSummary(focus) {
     if (!last) return;
     var ta = $('summary-text');
@@ -412,7 +413,7 @@
       if (window.innerWidth < 1100) $('summary-panel').scrollIntoView({block:'start'});
     }
   }
-  $('summary-text').addEventListener('input', function(){editedSummary = this.value; setRichSummary($('v4-text'),this.value);});
+  $('summary-text').addEventListener('input', function(){editedSummary = this.value; rememberEdit(false); setRichSummary($('v4-text'),this.value);});
   $('summary-copy').addEventListener('click', function(){copyText(currentSummary(), this, 'Скопировать итог');});
   $('summary-hide').addEventListener('click', function(){hideSummary();if ($('show-sum')) $('show-sum').focus();});
   function toggleModal(i) { if (openIdx === i) closeModal(); else openModal(i); }
@@ -578,6 +579,13 @@
           });
         });
       });
+      if(d.id==='psych'){
+        plan.primary=psychStudyList(plan.primary);
+        plan.additional=psychStudyList(plan.additional);
+        if(result.psychiatricScreening&&result.psychiatricScreening.kind==='consultation'){
+          plan.primary.push(psychiatristVisit);
+        }
+      }
       copyPlan[d.id]=plan;
     });
     return copyPlan;
@@ -614,6 +622,10 @@
       }
       if(line==='additional'&&studies.length)L.push('','Вторая линия:');
       studyCopyLines(studies,s.id).forEach(function(study){
+        var screening=last&&last.psychiatricScreening;
+        if(s.id==='psych'&&study===psychiatristVisit&&screening&&screening.kind==='consultation'){
+          study=screening.recommendation;
+        }
         L.push('   - '+StudyNames.explain(study));
         written++;
       });
@@ -951,8 +963,22 @@
     psych:/^(?:свободный [ТT][34]|ТТГ|ГГТ|CDT(?:$|[ (])|ХТИ$)/i,
     urol:/^(?:МРТ пояснично-крестцового отдела позвоночника|ПТГ|фосфор|[СC][34] (?:компонент )?комплемента)$/i
   };
+  var psychiatristVisit='Консультация психиатра', addictionVisit='Консультация нарколога';
+  function psychVisit(name){
+    if(!/^(?:осмотр|консультаци[яи]|при[её]м)\s+/i.test(name))return null;
+    if(/психиатра(?:$|[ (])/i.test(name))return psychiatristVisit;
+    if(/нарколога(?:$|[ (])/i.test(name))return addictionVisit;
+    return null;
+  }
+  function psychStudyList(items){
+    return items.filter(function(name){
+      return !excludedFromPsychiatry(name)&&studyGroupType(name,'psych')!=='Осмотры специалистов';
+    });
+  }
   function excludedFromPsychiatry(name){
     var category=studyGroupType(name,'psych');
+    if(/(?:МРТ|магнитно-резонансная томография)\s+(?:головного мозга|головы|ГМ(?:$|\s))/i.test(name))return true;
+    if(category==='Осмотры специалистов'&&!psychVisit(name))return true;
     return category==='Анализы'||category==='Функциональная диагностика'||excludedStudies.psych.test(name);
   }
   function directionOptions(id,options){
@@ -1030,6 +1056,10 @@
         primary:directionOptions(d.id,selectableOptions(directionStudies(d.id,first))).concat(catalog.primary),
         additional:directionOptions(d.id,selectableOptions(directionStudies(d.id,second))).concat(catalog.additional)
       };
+      if(d.id==='psych'){
+        available.primary=psychStudyList(available.primary).concat([psychiatristVisit,addictionVisit]);
+        available.additional=psychStudyList(available.additional);
+      }
       var assigned=automatic[d.id]||{primary:[],additional:[]};
       var assignedAll=assigned.primary.concat(assigned.additional);
       var allOptions=assignedAll.concat(available.primary,available.additional);
@@ -1194,22 +1224,89 @@
     }).join('<br>');
   }
   function setRichSummary(field,text) { if(field) field.innerHTML=summaryHtml(text); }
+  // Text edits share a snapshot of the last selection. Keep questionnaire data in this tab only.
+  var editHistory={past:[],future:[],current:null};
+  function clearEditHistory(){
+    editHistory={past:[],future:[],current:null};
+  }
+  function rememberEdit(studiesChanged){
+    var previous=editHistory.current;
+    if(previous&&!studiesChanged&&previous.text===editedSummary)return;
+    if(previous){
+      editHistory.past.push(previous);
+      if(editHistory.past.length>80)editHistory.past.shift();
+    }
+    editHistory.future.length=0;
+    editHistory.current={
+      text:editedSummary,
+      orders:studiesChanged?structuredClone({selected:selectedStudies,custom:customStudies}):previous.orders
+    };
+  }
+  function rebuildStudyControls(){
+    var panel=out.querySelector('.v4-panel');
+    var active=panel.dataset.activeDoctor,scroll=panel.querySelector('.study-groups').scrollTop;
+    panel.outerHTML=selectionPanel(last);
+    var next=out.querySelector('.v4-panel');
+    next.dataset.activeDoctor=active||'';
+    bindSelectionPanel();
+    next.querySelector('.study-groups').scrollTop=scroll;
+    if(!$('summary-panel').hidden)$('summary-text').value=currentSummary();
+  }
+  function stepHistory(redo){
+    var from=redo?editHistory.future:editHistory.past;
+    var to=redo?editHistory.past:editHistory.future;
+    if(!from.length)return;
+    var prev=editHistory.current,entry=from.pop();
+    to.push(prev);
+    editHistory.current=entry;
+    editedSummary=entry.text;
+    if(prev.orders!==entry.orders){
+      var orders=structuredClone(entry.orders);
+      selectedStudies=orders.selected;
+      customStudies=orders.custom;
+      rebuildStudyControls();
+    }else{
+      var text=currentSummary();
+      setRichSummary($('v4-text'),text);
+      if(!$('summary-panel').hidden)$('summary-text').value=text;
+    }
+  }
+  function handlesSummaryHistory(target){
+    if(!editHistory.current||!$('v4-text')||!last||!target.closest)return false;
+    if(target===$('summary-text')||$('v4-text').contains(target))return true;
+    if(target.closest('textarea,input:not([type=checkbox]),[contenteditable=true]'))return false;
+    return target===document.body||!!target.closest('.v4-panel,#summary-panel');
+  }
+  document.addEventListener('keydown',function(event){
+    if(event.altKey||!(event.ctrlKey||event.metaKey)||event.isComposing)return;
+    var key=event.code||event.key.toLowerCase();
+    if(!['KeyZ','KeyY','z','y','я','н'].includes(key))return;
+    if(!handlesSummaryHistory(event.target))return;
+    event.preventDefault();
+    stepHistory(['KeyY','y','н'].includes(key)||event.shiftKey);
+  });
+  document.addEventListener('beforeinput',function(event){
+    if(!['historyUndo','historyRedo'].includes(event.inputType)||!handlesSummaryHistory(event.target))return;
+    event.preventDefault();
+    stepHistory(event.inputType==='historyRedo');
+  });
   function bindSelectionPanel() {
     var field=$('v4-text');
     if (!field) return;
     generatedSummary=summaryText(last,selectedStudies);
     setRichSummary(field,currentSummary());
-    field.addEventListener('input',function(){editedSummary=this.innerText;});
+    if(!editHistory.current)rememberEdit(true);
+    field.addEventListener('input',function(){
+      editedSummary=this.innerText;
+      if(!$('summary-panel').hidden)$('summary-text').value=editedSummary;
+      rememberEdit(false);
+    });
     var doctors=window.DoctorsView.mount(out);
     $('v4-copy').addEventListener('click',function(){copyText(currentSummary(),this,'Скопировать итог');});
     function rebuildPanel(){
       updateEditedStudies();
-      var panel=out.querySelector('.v4-panel');
-      var activeDoctor=panel.dataset.activeDoctor;
-      panel.outerHTML=selectionPanel(last);
-      out.querySelector('.v4-panel').dataset.activeDoctor=activeDoctor||'';
-      bindSelectionPanel();
-      if(!$('summary-panel').hidden)$('summary-text').value=currentSummary();
+      rebuildStudyControls();
+      rememberEdit(true);
     }
     out.querySelectorAll('.study-add-button').forEach(function(button) {
       button.addEventListener('click',function() {
@@ -1220,13 +1317,14 @@
         var lines=['primary','additional'],existing=base.primary.concat(base.additional);
         var displayMatch=existing.find(function(t){return StudyOptions.key(StudyNames.explain(t))===StudyOptions.key(name);});
         var choices=displayMatch?[displayMatch]:directionOptions(id,selectableOptions(directionStudies(id,[name])));
+        if(id==='psych'&&psychVisit(name))choices=[psychVisit(name)];
         var entered=Engine.dedupeTests([name],KB.TEST_CANON).concat(name);
         if(entered.concat(StudyOptions.automatic(entered)).some(function(t){return !Engine.studyBelongs(id,t);})){
           status.textContent='Это исследование относится к другому направлению.';
           field.focus();return;
         }
         if(id==='psych'&&(!choices.length||choices.some(excludedFromPsychiatry)||excludedFromPsychiatry(name))){
-          status.textContent='Анализы и функциональные исследования исключены из психиатрии.';
+          status.textContent='В психиатрии доступны консультации психиатра и нарколога. МРТ головного мозга, анализы и функциональные исследования исключены.';
           field.focus();return;
         }
         if(!choices.length||!choices.every(function(choice){
@@ -1284,6 +1382,7 @@
     function refreshStudySummary(){
       doctors.update();
       updateEditedStudies();
+      rememberEdit(true);
       var text=currentSummary();
       setRichSummary(field,text);
       if (!$('summary-panel').hidden) $('summary-text').value=text;
