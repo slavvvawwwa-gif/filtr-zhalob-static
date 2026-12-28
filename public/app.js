@@ -1,5 +1,5 @@
 (function () {
-  var APP_BUILD = 'v4-release-54';
+  var APP_BUILD = 'v4-release-55';
   if (!window.ComplaintBoot || typeof window.ComplaintBoot.check !== 'function') {
     var startupMessage = 'Не удалось запустить приложение: обновите страницу для загрузки согласованной версии файлов.';
     var startupStatus = document.getElementById('status');
@@ -878,12 +878,15 @@
     });
     return result;
   }
+  var summaryHeading='НАПРАВЛЕНИЕ ДЛЯ ОБСЛЕДОВАНИЯ';
+  var referralHeading='ПОДГОТОВКА К ПРИЕМУ ТЕРАПЕВТА ДЛЯ НАПРАВЛЕНИЯ К СПЕЦИАЛИСТАМ';
+  var referralDivider='┄'.repeat(28);
   var psychHeading='По результатам разбора психиатрического направления дополнительно рекомендуется пройти:';
   function summaryText(r,selection) {
     var extras=[];
     var d = new Date();
     var date = ('0' + d.getDate()).slice(-2) + '.' + ('0' + (d.getMonth() + 1)).slice(-2) + '.' + d.getFullYear();
-    var L = ['ПОДГОТОВКА К ПРИЕМУ', 'Дата: ' + date];
+    var L = [summaryHeading, 'Дата: ' + date];
     if (!r.directions.length && !unassignedGroups(r).length && !(r.contextReview||[]).length && !r.screeningFollowup) L.push('', 'Направления и обследования автоматически не выбраны.');
     // Разбиение по перспективности: каждая группа с заголовком и своей нумерацией.
     [[1, 'ПЕРСПЕКТИВНЫЕ НАПРАВЛЕНИЯ'], [2, 'СОМНИТЕЛЬНО-ПЕРСПЕКТИВНЫЕ НАПРАВЛЕНИЯ']].forEach(function (g) {
@@ -896,7 +899,7 @@
       var complaints=preparationText(dirSummary(dir));
       return complaints?'- '+complaints+' Рекомендовано получить направление к '+copyReferralTo[dir.id]+'.':null;
     }).filter(Boolean);
-    if(referralLines.length)L.push('','ПОДГОТОВКА К ПРИЕМУ ТЕРАПЕВТА ДЛЯ НАПРАВЛЕНИЯ К СПЕЦИАЛИСТАМ',referralLines.join('\n\n'));
+    if(referralLines.length)L.push('',referralDivider,referralHeading,referralLines.join('\n\n'),referralDivider);
     if(r.screeningFollowup)L.push('', 'РЕКОМЕНДАЦИЯ ПО ШКАЛАМ', r.screeningFollowup);
     if(extras.length){
       L.push('',psychHeading);
@@ -1219,7 +1222,7 @@
   function summaryHtml(text) {
     return String(text).split('\n').map(function(line) {
       var safe=esc(line);
-      return line===psychHeading || /^\d+\.\s/.test(line) || /^(?:ПОДГОТОВКА К ПРИЕМУ|ПЕРСПЕКТИВНЫЕ НАПРАВЛЕНИЯ|СОМНИТЕЛЬНО-ПЕРСПЕКТИВНЫЕ НАПРАВЛЕНИЯ|ПОДГОТОВКА К ПРИЕМУ ТЕРАПЕВТА ДЛЯ НАПРАВЛЕНИЯ К СПЕЦИАЛИСТАМ)$/.test(line)
+      return line===summaryHeading || line===referralHeading || line===psychHeading || /^\d+\.\s/.test(line) || /^(?:ПЕРСПЕКТИВНЫЕ НАПРАВЛЕНИЯ|СОМНИТЕЛЬНО-ПЕРСПЕКТИВНЫЕ НАПРАВЛЕНИЯ)$/.test(line)
         ? '<strong>'+safe+'</strong>' : safe;
     }).join('<br>');
   }
