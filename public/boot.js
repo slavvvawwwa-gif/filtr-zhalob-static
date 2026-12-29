@@ -1,5 +1,5 @@
 (function () {
-  var build = 'v4-release-57';
+  var build = 'v4-release-58';
   window.ComplaintBoot = {
     check: function (id) {
       return id === build && document.documentElement.dataset.appBuild === build &&

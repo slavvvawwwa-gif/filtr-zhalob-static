@@ -91,7 +91,7 @@
     preview.setAttribute('aria-label','Общий итог');
     preview.append(panel.querySelector('.v4-panel-head'),field,panel.querySelector('.v4-hint'));
     preview.querySelector('h2').textContent='Общий итог';
-    preview.querySelector('.v4-hint').textContent='Правки в жалобах сохраняются при смене галочек. Отменить — Ctrl+Z или ⌘Z. Повторить — Ctrl+Shift+Z или ⇧⌘Z.';
+    preview.querySelector('.v4-hint').textContent='Правки жалоб в карточке и общем итоге автоматически переносятся в раздел терапевта. Отменить — Ctrl+Z или ⌘Z. Повторить — Ctrl+Shift+Z или ⇧⌘Z.';
     panel.querySelectorAll('.v4-label').forEach(label=>label.remove());
     field.setAttribute('aria-label','Редактируемый итог для копирования');
     field.removeAttribute('aria-labelledby');

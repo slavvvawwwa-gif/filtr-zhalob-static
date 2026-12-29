@@ -1,5 +1,5 @@
 (function () {
-  var APP_BUILD = 'v4-release-57';
+  var APP_BUILD = 'v4-release-58';
   if (!window.ComplaintBoot || typeof window.ComplaintBoot.check !== 'function') {
     var startupMessage = 'Не удалось запустить приложение: обновите страницу для загрузки согласованной версии файлов.';
     var startupStatus = document.getElementById('status');
@@ -359,44 +359,129 @@
     document.documentElement.classList.remove('modal-open');
     if (lastFocus && lastFocus.focus) lastFocus.focus();
   }
-  // Одно редактируемое значение используется панелью и обеими кнопками копирования.
-  var editedSummary = null, generatedSummary='';
-  // Only replace generated study lists. Complaint paragraphs may have been
-  // rewritten, deleted or extended with arbitrary lines in either editor.
-  function updateEditedStudies(){
-    var next=summaryText(last,selectedStudies);
-    if(editedSummary!==null){
-      editedSummary=mergeStudyLists(editedSummary,generatedSummary,next);
-    }
-    generatedSummary=next;
-  }
-  function mergeStudyLists(draft,before,after){
-    var heading='Выбранные исследования';
-    function blocks(text){
-      return text.split('\n'+heading+'\n').slice(1).map(function(part){
-        return part.split(/\n\n(?!Вторая линия:)/)[0];
-      });
-    }
-    var updated=blocks(after),cursor=0;
-    blocks(before).forEach(function(old,i){
-      var at=draft.indexOf(heading+'\n',cursor);
-      if(at<0)return;
-      var start=at+heading.length+1;
-      cursor=start;
-      if(updated[i]===old||!draft.startsWith(old,start))return;
-      draft=draft.slice(0,start)+updated[i]+draft.slice(start+old.length);
-      cursor=start+updated[i].length;
+  // Positions are recorded during generation, before the doctor edits any text.
+  // A direction can occupy two different positions even when complaints coincide.
+  var editedSummary=null, summaryRanges=[], generatedExtras='';
+  function currentSummary(){return editedSummary===null?'':editedSummary;}
+  function replacePart(text,start,end,value,owner){
+    var delta=value.length-(end-start);
+    summaryRanges=summaryRanges.filter(function(part){
+      if(part===owner)part.end+=delta;
+      else if(part.start>=end){part.start+=delta;part.end+=delta;}
+      else if(part.end>start)return false; // A whole section was removed by hand.
+      return true;
     });
-    var prevEnd=before.indexOf('\n\n'+psychHeading),nextEnd=after.indexOf('\n\n'+psychHeading);
-    var tail=nextEnd<0?'':after.slice(nextEnd);
-    if(prevEnd>=0){
-      var pos=draft.lastIndexOf(before.slice(prevEnd));
-      if(pos>=0)draft=draft.slice(0,pos)+draft.slice(pos+before.length-prevEnd);
-      else if(draft.includes(psychHeading))return draft;
-    }
-    return draft+tail;
+    return text.slice(0,start)+value+text.slice(end);
   }
-  function currentSummary() { return editedSummary !== null ? editedSummary : (last ? summaryText(last, selectedStudies) : ''); }
+  function changeComplaint(source,value){
+    var shift=0;
+    summaryRanges.filter(function(part){return part.id===source.id&&part.kind!=='studies';}).forEach(function(part){
+      if(part!==source&&part.start<source.start)shift+=value.length-(part.end-part.start);
+      editedSummary=replacePart(editedSummary,part.start,part.end,value,part);
+    });
+    return shift;
+  }
+  function updateEditedStudies(){
+    var fresh=[],next=summaryText(last,selectedStudies,fresh);
+    summaryRanges.filter(function(part){return part.kind==='studies';}).forEach(function(part){
+      var match=fresh.find(function(item){return item.kind==='studies'&&item.id===part.id;});
+      if(!match)return;
+      var list=next.slice(match.start,match.end);
+      if(part.original===list)return;
+      if(editedSummary.slice(part.start,part.end)===part.original){
+        editedSummary=replacePart(editedSummary,part.start,part.end,list,part);
+      }
+      part.original=list;
+    });
+    var at=next.indexOf('\n\n'+psychHeading);
+    var extras=at<0?'':next.slice(at);
+    if(generatedExtras===extras)return;
+    var old=editedSummary.lastIndexOf(generatedExtras);
+    if(generatedExtras&&old>=0){
+      editedSummary=replacePart(editedSummary,old,old+generatedExtras.length,extras,null);
+    }else if(!editedSummary.includes(psychHeading))editedSummary+=extras;
+    generatedExtras=extras;
+  }
+  function sizeComplaint(box){
+    if(!box.getClientRects().length)return;
+    var scroll=box.scrollTop;
+    box.style.height='auto';
+    box.style.height=(box.scrollHeight+box.offsetHeight-box.clientHeight)+'px';
+    box.scrollTop=scroll;
+  }
+  function updateCards(){
+    out.querySelectorAll('textarea.study-complaints').forEach(function(box){
+      var range=summaryRanges.find(function(part){return part.kind==='complaint'&&part.id===box.dataset.complaint;});
+      if(!range)return;
+      var value=editedSummary.slice(range.start,range.end);
+      if(box.value!==value)box.value=value;
+      sizeComplaint(box);
+    });
+  }
+  function syncEditors(source,caret){
+    var rich=$('v4-text'),plain=$('summary-text');
+    if(rich!==source||rich.innerText!==editedSummary){
+      var scroll=rich.scrollTop;
+      setRichSummary(rich,editedSummary);
+      if(rich===source&&caret!=null){
+        // summaryHtml renders one sibling per line, separated by a single BR.
+        var lines=editedSummary.slice(0,caret).split('\n');
+        var node=rich.firstChild,row=lines.length-1;
+        while(node&&row){
+          if(node.nodeName==='BR')row--;
+          node=node.nextSibling;
+        }
+        var offset=lines[lines.length-1].length;
+        if(node&&node.nodeName==='STRONG')node=node.firstChild;
+        if(node&&node.nodeType===3)window.getSelection().collapse(node,Math.min(offset,node.length));
+        else window.getSelection().collapse(rich,node?Array.prototype.indexOf.call(rich.childNodes,node):rich.childNodes.length);
+      }
+      rich.scrollTop=scroll;
+    }
+    if(plain!==source)plain.value=editedSummary;
+    else if(plain.value!==editedSummary){plain.value=editedSummary;plain.setSelectionRange(caret,caret);}
+    updateCards();
+  }
+  function editorCaret(field){
+    if(field===$('summary-text'))return field.selectionEnd;
+    var selection=window.getSelection();
+    if(!selection.rangeCount||!field.contains(selection.focusNode))return null;
+    var prefix=document.createRange();
+    prefix.selectNodeContents(field);
+    prefix.setEnd(selection.focusNode,selection.focusOffset);
+    var fragment=prefix.cloneContents();
+    // Enter sometimes inserts a DIV. In that case the rendered newline count
+    // is more reliable than the number of BRs in the browser's markup.
+    if(fragment.querySelector('div,p'))return null;
+    return fragment.textContent.length+fragment.querySelectorAll('br').length;
+  }
+  function editReport(field,value){
+    var before=editedSummary;
+    if(before===value)return;
+    var start=0,end=before.length,tail=value.length;
+    var caret=editorCaret(field);
+    // Newlines typed at the end of a complaint belong to it, before the blank separator.
+    while(end>0&&tail>0&&before[end-1]===value[tail-1]){end--;tail--;}
+    // Keep the actual insertion point even if punctuation matches the suffix.
+    while(start<end&&start<tail&&before[start]===value[start])start++;
+    var part=summaryRanges.find(function(item){
+      if(item.end<end)return false;
+      if(item.start<=start)return true;
+      // Selecting a whole complaint line may include its indentation.
+      return item.kind==='complaint'&&end>=item.start&&/^ *$/.test(before.slice(start,item.start));
+    });
+    var shift=0;
+    if(part&&start<part.start){shift=part.start-start;start=part.start;}
+    if(part&&part.kind!=='studies'){
+      var complaint=before.slice(part.start,start)+value.slice(start,tail)+before.slice(end,part.end);
+      shift+=changeComplaint(part,complaint);
+    }else{
+      editedSummary=replacePart(before,start,end,value.slice(start,tail),part);
+    }
+    if(field!==$('v4-text')||editedSummary!==value)syncEditors(field,(caret===null?tail:caret)+shift);
+    else if(!$('summary-panel').hidden)$('summary-text').value=value;
+    rememberEdit(false);
+  }
   function hideSummary() {
     $('summary-panel').hidden = true;
     document.body.classList.remove('has-summary');
@@ -413,7 +498,7 @@
       if (window.innerWidth < 1100) $('summary-panel').scrollIntoView({block:'start'});
     }
   }
-  $('summary-text').addEventListener('input', function(){editedSummary = this.value; rememberEdit(false); setRichSummary($('v4-text'),this.value);});
+  $('summary-text').addEventListener('input', function(){editReport(this,this.value);});
   $('summary-copy').addEventListener('click', function(){copyText(currentSummary(), this, 'Скопировать итог');});
   $('summary-hide').addEventListener('click', function(){hideSummary();if ($('show-sum')) $('show-sum').focus();});
   function toggleModal(i) { if (openIdx === i) closeModal(); else openModal(i); }
@@ -602,11 +687,14 @@
     var general=records.some(function(n){return !(n.forms||[]).length;});
     return 'Основание дополнительных исследований: '+sources.map(function(t){return '«'+t+'»';}).join(', ')+'. '+(general?'Применён общий протокол системных заболеваний соединительной ткани и васкулитов. ':'')+(purposes.length?'Цель: '+purposes.join('; ')+'.':'');
   }
-  function dirText(s,n,selection,extras) {
-    var copySymptoms=preparationText(s)||complaintParagraph(s.complaints)||'Жалобы не указаны.';
-    var L=[n+'. '+(copySpecialties[s.id]||s.title),'Жалобы для подготовки к приему:',
-      '   '+copySymptoms,'','Выбранные исследования'];
-    
+  function directionComplaint(s){
+    return preparationText(s)||complaintParagraph(s.complaints)||'Жалобы не указаны.';
+  }
+  function dirText(s,n,selection,extras,track) {
+    var copySymptoms=copyGrammarText(clean(directionComplaint(s)));
+    var prefix=n+'. '+(copySpecialties[s.id]||s.title)+'\nЖалобы для подготовки к приему:\n   ';
+    var middle='\n\nВыбранные исследования\n';
+    var L=[];
     var plan=last?(selection?selectableStudyPlan(last):appointmentStudyPlan(last))[s.id]:null;
     plan=plan||{primary:appointmentStudies(s,1),additional:appointmentStudies(s,2)};
     var selected=selection?selectedForDirection(s.id,plan,selection):plan;
@@ -632,7 +720,16 @@
     });
     if(!written)L.push('   Не выбраны.');
     if(selected.additional.length&&rheumatologyStudyReason(s))L.push(rheumatologyStudyReason(s));
-    return copyGrammarText(clean(L.join('\n')));
+    var studiesText=copyGrammarText(clean(L.join('\n')));
+    if(track){
+      var end=prefix.length+copySymptoms.length;
+      track('complaint',s.id,prefix.length,end);
+      track('studies',s.id,end+middle.length,end+middle.length+studiesText.length);
+    }else{
+      var part=summaryRanges.find(function(item){return item.kind==='complaint'&&item.id===s.id;});
+      if(part)copySymptoms=editedSummary.slice(part.start,part.end);
+    }
+    return prefix+copySymptoms+middle+studiesText;
   }
   function factorNumber(study) {
     var match=/^активность фактора св[её]ртывания\s+([IVX]+)$/i.exec(study);
@@ -882,7 +979,15 @@
   var referralHeading='ПОДГОТОВКА К ПРИЕМУ ТЕРАПЕВТА ДЛЯ НАПРАВЛЕНИЯ К СПЕЦИАЛИСТАМ';
   var referralDivider='┄'.repeat(28);
   var psychHeading='По результатам разбора психиатрического направления дополнительно рекомендуется пройти:';
-  function summaryText(r,selection) {
+  function summaryText(r,selection,ranges) {
+    // Offsets refer to generated blocks, never to a search through the edited report.
+    function appendBlock(dir,number){
+      var offset=L.join('\n').length+2;
+      var text=dirText(dirSummary(dir),number,selection,extras,function(kind,id,start,end){
+        ranges.push({kind:kind,id:id,start:offset+start,end:offset+end});
+      });
+      L.push('',text);
+    }
     var extras=[];
     var d = new Date();
     var date = ('0' + d.getDate()).slice(-2) + '.' + ('0' + (d.getMonth() + 1)).slice(-2) + '.' + d.getFullYear();
@@ -893,19 +998,34 @@
       var list = r.directions.filter(function (d) { return d.tier === g[0]; });
       if (!list.length) return;
       L.push('', g[1]);
-      list.forEach(function (dir, i) { L.push('', dirText(dirSummary(dir), i + 1, selection,extras)); });
+      list.forEach(function (dir, i) {
+        appendBlock(dir,i+1);
+      });
     });
-    var referralLines=r.directions.filter(function(dir){return dir.tier<3&&copyReferralTo[dir.id];}).map(function(dir){
-      var complaints=preparationText(dirSummary(dir));
-      return complaints?'- '+complaints+' Рекомендовано получить направление к '+copyReferralTo[dir.id]+'.':null;
-    }).filter(Boolean);
-    if(referralLines.length)L.push('',referralDivider,referralHeading,referralLines.join('\n\n'),referralDivider);
+    var referrals=selectedDirections(r).filter(function(dir){
+      return copyReferralTo[dir.id]&&preparationText(dirSummary(dir));
+    });
+    if(referrals.length){
+      L.push('',referralDivider,referralHeading);
+      referrals.forEach(function(dir,i){
+        if(i)L.push('');
+        var start=L.join('\n').length+3;
+        var complaints=copyGrammarText(clean(directionComplaint(dirSummary(dir))));
+        ranges.push({kind:'referral',id:dir.id,start:start,end:start+complaints.length});
+        L.push('- '+complaints+' Рекомендовано получить направление к '+copyReferralTo[dir.id]+'.');
+      });
+      L.push(referralDivider);
+    }
     if(r.screeningFollowup)L.push('', 'РЕКОМЕНДАЦИЯ ПО ШКАЛАМ', r.screeningFollowup);
     if(extras.length){
       L.push('',psychHeading);
       studyCopyLines(Array.from(new Set(extras)),'psych').forEach(function(study){L.push('   - '+StudyNames.explain(study));});
     }
-    return copyGrammarText(clean(L.join('\n')));
+    var result=copyGrammarText(clean(L.join('\n')));
+    ranges.forEach(function(part){
+      if(part.kind==='studies')part.original=result.slice(part.start,part.end);
+    });
+    return result;
   }
 
   // Списки сохраняются отдельно для каждого направления и исходной линии.
@@ -1170,7 +1290,7 @@
     var plan = selectableStudyPlan(r), automatic=selectionAutomaticPlan(r);
     var groups = selectedDirections(r).map(function(d) {
       var s=dirSummary(d), studies=withCustomStudies(d.id,plan[d.id] || {primary:[],additional:[]});
-      var complaints=s.preparation.join(' ') || complaintParagraph(s.complaints) || 'Жалобы не указаны.';
+      var complaints=copyGrammarText(clean(directionComplaint(s)));
       var items=[];
       ['primary','additional'].forEach(function(line){
         studies[line].forEach(function(study){items.push({study:study,line:line});});
@@ -1213,14 +1333,14 @@
       var specialty=esc(copySpecialties[d.id]||s.title);
       return '<details class="study-group" open><summary><span>'+specialty+'</span>'+
         '<button type="button" class="btn study-clear" aria-label="Снять галочки: '+specialty+'">Снять галочки</button></summary>'+
-        '<p class="study-complaints">'+esc(complaints)+'</p>'+studySchedule(s)+(rows||'<p>Исследования не предложены.</p>')+
+        '<label class="complaint-label">Жалобы<textarea rows="2" class="study-complaints" data-complaint="'+esc(d.id)+'" aria-label="Жалобы: '+specialty+'" placeholder="Введите жалобы">'+esc(complaints)+'</textarea></label>'+studySchedule(s)+(rows||'<p>Исследования не предложены.</p>')+
         '<div class="study-add" data-direction="'+esc(d.id)+'"><label>Своё исследование<input type="text" class="study-name" placeholder="Введите название исследования"></label>'+
         '<label>Линия<select class="study-line-choice"><option value="primary">Первая</option><option value="additional">Вторая</option></select></label>'+
         '<button class="btn study-add-button" type="button">Добавить в итог</button><span class="study-add-status" role="status"></span></div></details>';
     }).join('');
     return '<section class="v4-panel" aria-labelledby="v4-heading"><div class="v4-panel-head"><div><span class="v4-kicker">Рабочий итог</span>'+
       '<h2 id="v4-heading">Результат для копирования</h2></div><button class="btn primary" id="v4-copy" type="button">Скопировать итог</button></div>'+
-      '<p class="v4-hint">По умолчанию отмечены только назначения разборщика. Остальные исследования можно выбрать вручную. При изменении галочек ваши правки в жалобах сохраняются.</p>'+
+      '<p class="v4-hint">По умолчанию отмечены только назначения разборщика. Остальные исследования можно выбрать вручную. Правки жалоб синхронизируются с общим итогом и разделом терапевта.</p>'+
       '<div class="v4-label" id="v4-text-label">Текст для копирования</div><div id="v4-text" contenteditable="true" role="textbox" aria-multiline="true" aria-labelledby="v4-text-label" spellcheck="false"></div>'+
       '<div class="v4-label">Выбор исследований врачом</div><div class="study-groups">'+(groups||'<p>Нет направлений с предложенными исследованиями.</p>')+'</div></section>';
   }
@@ -1236,6 +1356,8 @@
   var editHistory={past:[],future:[],current:null};
   function clearEditHistory(){
     editHistory={past:[],future:[],current:null};
+    summaryRanges=[];
+    generatedExtras='';
   }
   function rememberEdit(studiesChanged){
     var previous=editHistory.current;
@@ -1246,7 +1368,7 @@
     }
     editHistory.future.length=0;
     editHistory.current={
-      text:editedSummary,
+      text:editedSummary,ranges:structuredClone(summaryRanges),extras:generatedExtras,
       orders:studiesChanged?structuredClone({selected:selectedStudies,custom:customStudies}):previous.orders
     };
   }
@@ -1268,20 +1390,20 @@
     to.push(prev);
     editHistory.current=entry;
     editedSummary=entry.text;
+    summaryRanges=structuredClone(entry.ranges);
+    generatedExtras=entry.extras;
     if(prev.orders!==entry.orders){
       var orders=structuredClone(entry.orders);
       selectedStudies=orders.selected;
       customStudies=orders.custom;
       rebuildStudyControls();
     }else{
-      var text=currentSummary();
-      setRichSummary($('v4-text'),text);
-      if(!$('summary-panel').hidden)$('summary-text').value=text;
+      syncEditors();
     }
   }
   function handlesSummaryHistory(target){
     if(!editHistory.current||!$('v4-text')||!last||!target.closest)return false;
-    if(target===$('summary-text')||$('v4-text').contains(target))return true;
+    if(target===$('summary-text')||$('v4-text').contains(target)||target.matches('textarea.study-complaints'))return true;
     if(target.closest('textarea,input:not([type=checkbox]),[contenteditable=true]'))return false;
     return target===document.body||!!target.closest('.v4-panel,#summary-panel');
   }
@@ -1301,15 +1423,27 @@
   function bindSelectionPanel() {
     var field=$('v4-text');
     if (!field) return;
-    generatedSummary=summaryText(last,selectedStudies);
+    if(editedSummary===null){
+      editedSummary=summaryText(last,selectedStudies,summaryRanges);
+      var at=editedSummary.indexOf('\n\n'+psychHeading);
+      generatedExtras=at<0?'':editedSummary.slice(at);
+    }
     setRichSummary(field,currentSummary());
     if(!editHistory.current)rememberEdit(true);
-    field.addEventListener('input',function(){
-      editedSummary=this.innerText;
-      if(!$('summary-panel').hidden)$('summary-text').value=editedSummary;
-      rememberEdit(false);
-    });
+    field.addEventListener('input',function(){editReport(this,this.innerText);});
     var doctors=window.DoctorsView.mount(out);
+    var panel=out.querySelector('.v4-panel');
+    panel.querySelectorAll('textarea.study-complaints').forEach(function(box){
+      box.addEventListener('input',function(){
+        var part=summaryRanges.find(function(p){return p.kind==='complaint'&&p.id===box.dataset.complaint;});
+        if(!part)return;
+        changeComplaint(part,box.value);
+        syncEditors(box);
+        rememberEdit(false);
+      });
+    });
+    updateCards();
+    panel.querySelector('.doctor-nav').addEventListener('click',updateCards);
     $('v4-copy').addEventListener('click',function(){copyText(currentSummary(),this,'Скопировать итог');});
     function rebuildPanel(){
       updateEditedStudies();

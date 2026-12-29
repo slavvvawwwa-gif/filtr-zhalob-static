@@ -243,3 +243,9 @@ body[data-density="normal"] .study-group>.study-type+.study-type{padding-top:8px
 .lab-list .study-option:has(input:checked){background:var(--picked)}
 .lab-list input{flex:none;margin:0;accent-color:var(--doctor)}
 @media(max-width:803px){.lab-toggle{font-size:14px;min-height:33px}.lab-list .study-option{min-height:35px;font-size:14px}}
+
+.study-group .complaint-label{display:block;margin:10px 0 12px;color:var(--muted);font:600 12px/1.35 var(--sans)}
+.study-group textarea.study-complaints{display:block;width:100%;box-sizing:border-box;min-height:64px;max-height:265px;
+  resize:vertical;overflow-y:auto;margin:4px 0 0;padding:9px 11px;color:var(--symptom-text);
+  font-family:inherit;background:var(--sunk);border:1px solid var(--edge);border-radius:5px;cursor:text}
+.study-group textarea.study-complaints:focus{outline:2px solid var(--doctor);outline-offset:1px}
