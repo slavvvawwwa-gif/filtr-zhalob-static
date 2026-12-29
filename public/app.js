@@ -1,5 +1,5 @@
 (function () {
-  var APP_BUILD = 'v4-release-58';
+  var APP_BUILD = 'v4-release-59';
   if (!window.ComplaintBoot || typeof window.ComplaintBoot.check !== 'function') {
     var startupMessage = 'Не удалось запустить приложение: обновите страницу для загрузки согласованной версии файлов.';
     var startupStatus = document.getElementById('status');
@@ -1640,6 +1640,15 @@
     $('clarify').scrollIntoView({ block: 'start' });
   }
 
+  // Hash locally. Neither the counter script nor the network API needs the source text.
+  async function recordFingerprint(text){
+    try{
+      var normalized=text.replace(/\r\n?/g,'\n').normalize('NFC').trim();
+      var digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(normalized));
+      var hash=Array.from(new Uint8Array(digest),function(b){return b.toString(16).padStart(2,'0');}).join('');
+      window.dispatchEvent(new CustomEvent('analysis-fingerprint',{detail:hash}));
+    }catch(e){ /* A missing crypto API must not block local analysis. */ }
+  }
   function analyze(options) {
     options = options || {};
     notes = {}; lastChanges = null; selectedStudies = Object.create(null); customStudies = Object.create(null);
@@ -1650,7 +1659,7 @@
       last = r;
       if (!r.funnel.recognized) { resetSummary(); out.innerHTML = V2UI.render(r); V2UI.bind(out,function(){return Engine.compare(src.value.trim(),KB,activeNotes());}); setStatus('Активные жалобы не распознаны. Проверьте текст анкеты.', true); collapse(false); return; }
       render(r);
-      if (!options.builtInSample && window.AnalysisCounter) window.AnalysisCounter.record(text);
+      if (!options.builtInSample) recordFingerprint(text);
       setStatus('Разобрано: ' + plural(r.funnel.input, 'запись', 'записи', 'записей') + ', ' + plural(r.blocks.length, 'блок', 'блока', 'блоков'));
       if (!r.directions.length) out.querySelectorAll('details.blk').forEach(function (d) { d.open = true; });
       collapse(true);
