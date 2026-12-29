@@ -1,5 +1,5 @@
 (function () {
-  var APP_BUILD = 'v4-release-60';
+  var APP_BUILD = 'v4-release-61';
   if (!window.ComplaintBoot || typeof window.ComplaintBoot.check !== 'function') {
     var startupMessage = 'Не удалось запустить приложение: обновите страницу для загрузки согласованной версии файлов.';
     var startupStatus = document.getElementById('status');

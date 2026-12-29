@@ -707,6 +707,7 @@ function classify(it,source,env){
  if(id==='stool_dis'&&/(?:раз\s+в\s+(?:2|две)\s+недел|2\s+раза?\s+в\s+месяц)/.test(t)&&(env.all||[]).some(function(other){return !other.family&&['g_pain','nausea'].indexOf(other.id)>=0;}))return decision('very-infrequent-stool-with-pain','gastro',1,'Стул примерно раз в две недели вместе с болью в животе или тошнотой — перспективное основание для обследования ЖКТ');
  if(id==='paresis'&&/одна\s+конечност[а-яё]*\s+работает\s+хуже/.test(t)&&/(?:рук[а-яё]*|ног[а-яё]*)\s+работает\s+лучше/.test(t)&&!/(?:внезапн|резк[а-яё]*\s+слабост|временн[а-яё]*\s+слабост|остр[а-яё]*\s+начал|парез|паралич|отнял[а-яё]*)/.test(t)){var uncertainLimbAsymmetry=decision('limb-asymmetry-needs-clarification','neuro',2,'Отмечена разница в работе конечностей, но внезапная или объективная потеря силы не описана','Уточнить, действительно ли есть снижение силы, когда оно началось и сохраняется ли сейчас');uncertainLimbAsymmetry.profileExcluded=true;return uncertainLimbAsymmetry;}
  if(['paresis','numb'].indexOf(id)>=0&&/(?:неме|онем|мураш|покалыв|зат(?:е|ё)к|затеч)/.test(t)&&/(?:неправильн[а-яё]*\s+поз|неудобн[а-яё]*\s+поз|поз[еы]\s+сидени|сидени[а-яё]*[^.;\n]{0,40}(?:неме|онем|зат(?:е|ё)к|затеч)|(?:неме|онем|зат(?:е|ё)к|затеч)[^.;\n]{0,40}сидени|(?:лежа|лежу|сидя|сижу)[^.;\n]{0,45}(?:неме|онем|зат(?:е|ё)к|затеч)|(?:неме|онем|зат(?:е|ё)к|затеч)[^.;\n]{0,45}(?:лежа|лежу|сидя|сижу))/.test(t)&&!/(?:слабост|парез|паралич|не\s+(?:двигается|поднимается|слушается|работает)|отнял[а-яё]*|волоч[а-яё]*\s+ног)/.test(t)){var posturalNumbness=decision('positional-numbness-no-paresis','neuro',null,'Парестезия прямо связана с неудобной позой/затеканием; отдельная моторная слабость не описана');posturalNumbness.profileExcluded=true;return posturalNumbness;}
+ if(id==='nasal_shape')return decision('nasal-shape','ent',2,'Указана форма наружного носа. Уточнить жалобы на носовое дыхание у ЛОР-врача.');
  if(id==='dxn107')return decision('nasal-allergy-context','allergy',2,'Аллергический ринит / аллергический отёк носа: изолированно не выше сомнительного, независимые аллергологические основания учитываются отдельно');
  if(id==='hemarthrosis'&&/спонтанн|самопроизвольн|без\s+(?:(?:какой[- ]?либо|предшествующей)\s+)?травм|не\s+было\s+травм/.test(t)&&!/не\s+(?:спонтанн|самопроизвольн)/.test(t))return decision('spontaneous-hemarthrosis','hemat',1,'Сообщается о спонтанном гемартрозе: значим даже однократно в детстве');
  if(id==='lab_transaminases_up')return decision('transaminase-elevation-gastro','gastro',1,'Со слов клиента повышены АЛТ и/или АСТ: перспективное гастроэнтерологическое основание для оценки поражения печени');
@@ -863,8 +864,19 @@ function apply(KB){
   if(addedWording[s.id])out.re=new RegExp('(?:'+s.re.source+')|(?:'+addedWording[s.id].source+')',s.re.flags);
   return out;
  });
+ // Привязываем горбинку к носу в месте совпадения, сохраняя отдельную жалобу на спину.
+ var nasalBefore=/(?:^|[^а-яё])(?:нос(?:а|у|ом|е)?|переносиц[аеы])(?:\s*[,.:–-]?\s*(?:кривой|искривл[её]нный|ж[её]сткий|с|со|большой|выраженной|заметной|небольшой)){0,3}\s*[:–-]?\s+/i;
+ var nasalAfter=/\s+(?:(?:ж[её]стк|больш|выраженн|заметн|небольш)[а-яё]*\s+)?(?:на\s+(?:носу|спинке\s+носа|переносице)|носа)(?![а-яё])/i;
+ var hump=/(?:горб|ворб)(?:инк[а-яё]*|ом|а|у)?(?![а-яё])/i;
+ var nasalShape=new RegExp('(?:'+nasalBefore.source+')'+hump.source+'|'+hump.source+nasalAfter.source+
+   '|(?:^|[^а-яё])(?:(?:кривой|искривл[её]нный)\\s+нос|нос\\s+(?:кривой|искривл[её]н))(?![а-яё])','i');
+ copy.SPECS.push({id:'nasal_shape',label:'Искривление наружного носа, горбинка на носу',home:'ent',sig:'unexpl',re:nasalShape,additive:true});
  var nasalEdema=/(?:^|[^а-яё])(?:нос[а-яё]*|ноздр[а-яё]*)[^.;\n]{0,70}[ао]л{1,2}ергическ[а-яё]*\s+от[её](?:к|чност)[а-яё]*|[ао]л{1,2}ергическ[а-яё]*\s+от[её](?:к|чност)[а-яё]*[^.;\n]{0,30}(?:нос[а-яё]*|ноздр[а-яё]*)/i;
  copy.SPECS=copy.SPECS.map(function(s){
+  if(s.id==='kyphosis'){
+   var spineHump='(?<!'+nasalBefore.source+')горб(?![а-яё]*'+nasalAfter.source+')';
+   return Object.assign({},s,{re:new RegExp(s.re.source.replace('горб',function(){return spineHump;}),s.re.flags)});
+  }
   if(s.id==='dxn107')return Object.assign({},s,{sig:'unexpl',capTier:2,capSolo:true,additive:true,label:'Аллергический ринит / аллергический отёк носа',re:new RegExp('(?:'+s.re.source+')|(?:'+nasalEdema.source+')','i')});
   if(s.id==='edema'||s.id==='allergy')return Object.assign({},s,{segNot:new RegExp('(?:'+(s.segNot?s.segNot.source:'(?!)')+')|(?:'+nasalEdema.source+')','i')});
   return s;
