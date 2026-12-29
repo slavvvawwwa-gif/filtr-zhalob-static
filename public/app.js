@@ -1,5 +1,5 @@
 (function () {
-  var APP_BUILD = 'v4-release-59';
+  var APP_BUILD = 'v4-release-60';
   if (!window.ComplaintBoot || typeof window.ComplaintBoot.check !== 'function') {
     var startupMessage = 'Не удалось запустить приложение: обновите страницу для загрузки согласованной версии файлов.';
     var startupStatus = document.getElementById('status');
@@ -49,6 +49,9 @@
     var s = dirParts(d);
     s.id = d.id;
     s.preparation = preparationComplaints(d);
+    if(d.id==='psych'){
+      s.scoreLabels=(d.members||[]).filter(function(m){return isPsychScore(m.it);}).map(function(m){return m.it.spec.label;});
+    }
     s.atyp = []; s.notes = {};
     s.probs.forEach(function (p) { p.notes.forEach(function (n) { s.notes[n[0]] = uniq((s.notes[n[0]] || []).concat(n[1])); }); });
     s.probs.forEach(function (p) { s.complaints = uniq(s.complaints.concat(p.complaints)); s.context = uniq(s.context.concat(p.context)); s.atyp = uniq(s.atyp.concat(p.atyp)); });
@@ -560,11 +563,21 @@
     if ((s.named||[]).length) return complaintParagraph(s.named.map(namedTitle));
     return '';
   }
+  // Не переносим результаты скрининга в редактируемые жалобы и итог.
+  function isPsychScore(item) {
+    return /^num_(?:spin|gad|hads_[ad])$/.test(item.spec.numOf || '');
+  }
+  function psychComplaint(text) {
+    // В одной строке могут быть и жалоба с длительностью, и результат шкалы.
+    return text.replace(/(?:^|[\s,;.(])(?:шкала\s+)?(?:spin|gad\s*-?\s*7|hads\s*(?:\(\s*[тд]\s*\)|[- ]\s*(?:тревога|депрессия)))\s*[:–-]?\s*\d{1,2}(?!\d)(?:\s*балл(?:а|ов)?)?\)?/gi,' ')
+      .replace(/^\s*[,;:.]+\s*|\s*[,;:]+\s*$/g,'').trim();
+  }
   function preparationComplaints(direction) {
     var items = [], texts = [];
     var members = direction.members || [].concat.apply([], direction.complexes.map(function(c) { return c.members; }));
     members.forEach(function(member) {
       var item = member.it;
+      if(direction.id==='psych' && isPsychScore(item))return;
       if(direction.id==='ortho'&&last&&last.directions.some(function(d){return d.id==='neuro'&&d.tier<3;})&&['numb','paresis','weak_muscle','headache','dizzy','tremor','tics','diplopia','vision'].indexOf(item.id)>=0)return;
       var profiles=(direction.rbProfile||[]).filter(function(profile){return profile.dirTier===direction.tier||profile.named&&profile.dirTier<3;});
       var typical = profiles.length ? profiles.some(function(profile){return (profile.typItems||[]).some(function(mm){return mm.it===item;});}) : direction.role ? direction.role.get(item) === 'typ' : !member.atyp && !member.support;
@@ -585,7 +598,7 @@
       });
     });
     texts.sort(function(a,b) { return a.start - b.start; });
-    return uniq(texts.map(function(entry) { return complaintText(entry.text); }).filter(Boolean));
+    return uniq(texts.map(function(entry) { return complaintText(direction.id==='psych' ? psychComplaint(entry.text) : entry.text); }).filter(Boolean));
   }
   var copySpecialties = {
     cardio:'Кардиолог', neuro:'Невролог', pulmo:'Пульмонолог',
@@ -688,7 +701,11 @@
     return 'Основание дополнительных исследований: '+sources.map(function(t){return '«'+t+'»';}).join(', ')+'. '+(general?'Применён общий протокол системных заболеваний соединительной ткани и васкулитов. ':'')+(purposes.length?'Цель: '+purposes.join('; ')+'.':'');
   }
   function directionComplaint(s){
-    return preparationText(s)||complaintParagraph(s.complaints)||'Жалобы не указаны.';
+    var complaints=s.complaints;
+    if(s.id==='psych'){
+      complaints=complaints.filter(function(label){return s.scoreLabels.indexOf(label)<0;});
+    }
+    return preparationText(s)||complaintParagraph(complaints)||'Жалобы не указаны.';
   }
   function dirText(s,n,selection,extras,track) {
     var copySymptoms=copyGrammarText(clean(directionComplaint(s)));
@@ -710,10 +727,6 @@
       }
       if(line==='additional'&&studies.length)L.push('','Вторая линия:');
       studyCopyLines(studies,s.id).forEach(function(study){
-        var screening=last&&last.psychiatricScreening;
-        if(s.id==='psych'&&study===psychiatristVisit&&screening&&screening.kind==='consultation'){
-          study=screening.recommendation;
-        }
         L.push('   - '+StudyNames.explain(study));
         written++;
       });
@@ -1016,7 +1029,12 @@
       });
       L.push(referralDivider);
     }
-    if(r.screeningFollowup)L.push('', 'РЕКОМЕНДАЦИЯ ПО ШКАЛАМ', r.screeningFollowup);
+    if(r.screeningFollowup){
+      var screening=r.psychiatricScreening;
+      L.push('', 'РЕКОМЕНДАЦИЯ ПО ШКАЛАМ', screening
+        ? (screening.kind==='consultation' ? psychiatristVisit : 'Оценка в динамике')
+        : r.screeningFollowup);
+    }
     if(extras.length){
       L.push('',psychHeading);
       studyCopyLines(Array.from(new Set(extras)),'psych').forEach(function(study){L.push('   - '+StudyNames.explain(study));});
