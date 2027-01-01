@@ -1,5 +1,5 @@
 (function () {
-  var APP_BUILD = 'v4-release-61';
+  var APP_BUILD = 'v4-release-62';
   if (!window.ComplaintBoot || typeof window.ComplaintBoot.check !== 'function') {
     var startupMessage = 'Не удалось запустить приложение: обновите страницу для загрузки согласованной версии файлов.';
     var startupStatus = document.getElementById('status');
@@ -584,6 +584,9 @@
       if(item.agreed&&item.agreed.direction===direction.id&&item.agreed.tier!==null)typical=true;
       if((item.units||[]).some(function(unit){return (unit.contextDetails||[]).some(function(detail){return detail.direction===direction.id&&profiles.some(function(profile){return (profile.typItems||[]).some(function(mm){return mm.it.id===detail.concept;});});});}))typical=true;
       var background=member.support || item.spec.sig==='context' && !item.spec.dx && !item.spec.noso;
+      // Уточнение о длительности приступа может изменить профиль, но самостоятельная
+      // жалоба на головную боль остаётся у невролога при наличии в его карточке.
+      if(direction.id==='neuro' && item.id==='headache' && item.s1 && item.s1.keep && !member.support)typical=true;
       if (typical && !background && !item.family && items.indexOf(item) < 0) items.push(item);
     });
     items.forEach(function(item) {

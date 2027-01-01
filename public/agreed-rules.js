@@ -899,7 +899,7 @@ function apply(KB){
  copy.SPECS.push({id:'ag_unmapped_eye_tension',label:'Чувство напряжения в глазу',home:'ophth',sig:'unexpl',reviewOnly:true,re:/(?:чувство\s+)?напряжени[ея]\s+в\s+глаз[ау]|напряжени[ея]\s+в\s+глазах/i});
  copy.SPECS.push({id:'ag_suspected_cerebellar_mri',label:'Подозрение на изменение мозжечка по МРТ',home:'neuro',sig:'unexpl',re:/(?:мрт|магнитно[- ]резонансн[а-яё]*)[^.;\n]{0,100}(?:подозр[а-яё]*|проблем[а-яё]*)[^.;\n]{0,40}мозжеч|(?:подозр[а-яё]*|проблем[а-яё]*)[^.;\n]{0,50}мозжеч[^.;\n]{0,100}(?:мрт|магнитно[- ]резонансн[а-яё]*)/i});
  copy.SPECS.push({id:'ag_unmapped_water_skin_spots',label:'Пятна на коже после купания',home:'derm',sig:'unexpl',reviewOnly:true,reviewQuestion:'Уточнить, какие пятна появляются после купания, как долго держатся, есть ли зуд и где они расположены',re:/(?:пятн[а-яё]*|покраснен[а-яё]*)[^.\n]{0,80}(?:после\s+(?:купани|водоем|водоём)|купани[а-яё]*\s+в\s+(?:озер|озёр|рек|водоем|водоём))|(?:после\s+купан|купани[а-яё]*\s+в\s+(?:озер|озёр|рек|водоем|водоём))[^.\n]{0,80}(?:пятн[а-яё]*|покраснен[а-яё]*)/i});
- copy.SPECS.push({id:'ag_unmapped_ingrown_nail',label:'Врастание ногтя',home:'derm',sig:'unexpl',reviewOnly:true,reviewQuestion:'Уточнить, есть ли сейчас боль или воспаление при врастании ногтя',re:/(?:враста[а-яё]*|вросш[а-яё]*|вросл[а-яё]*)[^.;\n]{0,30}ногт|ногт[а-яё]*[^.;\n]{0,30}(?:враста[а-яё]*|вросш[а-яё]*|вросл[а-яё]*)/i});
+ copy.SPECS.push({id:'ag_unmapped_ingrown_nail',label:'Врастание ногтя',home:'derm',sig:'unexpl',reviewOnly:true,reviewQuestion:'Уточнить, есть ли сейчас боль или воспаление при врастании ногтя',re:/(?:враста[а-яё]*|вросш[а-яё]*|вросл[а-яё]*)[^.;\n]{0,30}ног(?:оть|т)|ног(?:оть|т)[а-яё]*[^.;\n]{0,30}(?:враста[а-яё]*|вросш[а-яё]*|вросл[а-яё]*)/i});
  copy.SPECS.push({id:'ag_unmapped_dental_cyst_pain',label:'Киста зуба с болью',home:'dent',sig:'unexpl',reviewOnly:true,additive:true,reviewQuestion:'Уточнить заключение стоматолога по кисте зуба',re:/кист[а-яё]*[^.;\n]{0,40}зуб[а-яё]*[^.;\n]{0,90}бол[а-яё]*|зуб[а-яё]*[^.;\n]{0,35}кист[а-яё]*[^.;\n]{0,90}бол[а-яё]*/i});
  copy.SPECS.push({id:'ag_unmapped_bone_osteochondrosis',label:'Юношеский остеохондроз костей конечностей',home:'ortho',sig:'unexpl',reviewOnly:true,additive:true,reviewQuestion:'Уточнить заключение по юношескому остеохондрозу костей конечностей и его текущие последствия',re:/юношеск[а-яё]*\s+остеохондроз[^.;\n]{0,70}(?:берцов|бедрен|пяточн|плюснев)/i});
  copy.SPECS.push({id:'ag_unmapped_lvh',label:'Гипертрофия левого желудочка (со слов клиента)',home:'cardio',sig:'unexpl',reviewOnly:true,additive:true,reviewQuestion:'Оценить сообщённую гипертрофию левого желудочка в кардиологическом контексте',re:/гипертрофи[а-яё]*\s+лев[а-яё]*\s+желудочк|(?:^|[^а-яё])глж(?![а-яё])/i});
@@ -1032,6 +1032,80 @@ function tuberculosisPolicy(KB,all,Core){
  }
  return {strong:strong,local:local,uriBoundHemoptysis:uriBoundHemoptysis&&!nonUriHemoptysis,longCough:longCough,nonSpecificRespiratoryOnly:nonSpecificRespiratoryOnly};
 }
+// Квалификаторы из соседней строки действуют лишь на свой вариант ответа.
+// Они не отменяют независимую жалобу из другого раздела или другого эпизода.
+function reviewAnswerScope(it,units,env){
+ if(it.family||!units.length)return null;
+ function clarify(key,why,question){
+  var rule=decision(key,null,null,why,question);
+  rule.profileExcluded=true;
+  rule.exclusive=false;
+  return rule;
+ }
+ function everyAnswer(pattern){
+  return units.every(function(u){return pattern.test(norm(u.t.join(' · ')));});
+ }
+ function localReply(u){
+  if(!u.answer||u.answer.start==null||u.answer.end==null)return '';
+  return norm(env.text.slice(u.answer.start,u.answer.end));
+ }
+ if(it.id==='syn_dxn65'){
+  if(everyAnswer(/в челюсти|челюстн[а-я]* кист/))
+   return clarify('jaw-cyst-reported','Указана киста с известной локализацией в челюсти','Уточнить заключение по снимку челюсти и наличие кисты на момент обращения');
+  if(everyAnswer(/в м[ао]шонке|киста мошонки/))
+   return clarify('scrotal-cyst-reported','Указана киста в области мошонки','Уточнить результаты осмотра уролога и УЗИ мошонки по поводу кисты');
+ }
+ if(it.id==='gyn_pain'&&everyAnswer(/(?:анальн[а-я]* отверст|задн[а-я]* проход)/)&&
+    !/(?:мочеиспускан|яичк|мошонк|уретр|простат|полового члена)/.test(norm(it.text))&&
+    env.all.some(function(x){return !x.family&&['anal','hemorrhoids'].indexOf(x.id)>=0&&/трещин|геморро/.test(norm(x.text));}))
+  return clarify('perineal-site-needs-clarification','Указаны промежность и анальное отверстие, источник боли не определён','Уточнить, есть ли боль в промежности отдельно от анальных жалоб');
+ if(it.id==='dx_hiv'&&everyAnswer(/^(?:я\s+)?(?:обследовал(?:ся|ась)|проверял(?:ся|ась)|сдавал[аи]?(?:\s+анализ[ыа]?)?)\s+(?:только\s+)?на\s+вич[.! ]*$/))
+  return clarify('hiv-test-only','Указан объём обследования, результат не сообщён','Уточнить дату и результат исследования на ВИЧ, а также какие другие инфекции проверяли');
+ if(it.id==='dx_ulcer'&&everyAnswer(/язвенн[а-я]* болезнь [^.;]{0,38}\(\s*в прошлом\s*\)/)&&!/рецидив|сейчас|подтверждена снова/.test(norm(it.text)))
+  return clarify('historical-ulcer-only','Язвенная болезнь указана как перенесённая','Уточнить сведения о язве в прошлом и результаты последнего обследования желудка');
+ if(it.id==='dx_pancr'&&everyAnswer(/(?:как\s+при|похож[а-я]*\s+на)\s+панкреатит[а-я]*(?![а-я])/)
+    &&!/(?:установлен|подтвержден|диагноз|хроническ[а-я]*\s+панкреатит)/.test(norm(it.text)))
+  return clarify('pancreatic-pain-comparison','Боль сравнивается с прошлым эпизодом','Уточнить, подтверждал ли врач панкреатит при повторных болях');
+ if(it.id==='syncope'){
+  var denied=units.some(function(u){return /(?:ранее\s+)?терял[а]?\s+сознание\s*·\s*не было[.! ]*$/i.test(u.t.join(' · '));});
+  var independent=units.some(function(u){
+   var answer=norm(u.t.join(' '));
+   return /(?:[1-9]\d*\s+(?:обморок|эпизод)|в\s+20\d\d\s+году|был[ои]?\s+(?:один|два|три)\s+обморок|(?:потерял|терял)[а]?\s+сознание\s+(?:вчера|сегодня|недавно)|падал[а]?\s+в обморок\s+(?:на днях|вчера|в прошлом месяце))/.test(answer);
+  });
+  if(denied&&!independent)
+   return clarify('conflicting-syncope-history','Отрицание потери сознания противоречит отмеченным характеристикам','Сопоставить ответ «Не было» с описанием эпизода и уточнить, была ли потеря сознания, в том числе при нагрузке');
+ }
+ if(it.id==='fever_hx'&&everyAnswer(/·\s*(?:только|лишь)\s+(?:при|во время|на фоне)\s+(?:орви|простуд[а-я]*)[.! ]*$/))
+  return clarify('fever-only-during-uri','Температура отмечалась только при респираторной инфекции');
+ if(it.id==='weight_gain'&&everyAnswer(/^(?:масса тела|вес)\s+не\s+(?:набирается|растет|увеличивается)[.! ]*$/))
+  return clarify('no-weight-gain','Отсутствие прибавки веса не подтверждает его увеличение');
+ if(it.id==='weightloss'&&/вес\s+не\s+(?:изменен|менялся|меняется|изменился)/.test(norm(it.text))&&
+    everyAnswer(/вес\s+не\s+(?:изменен|менялся|меняется|изменился|набирается)|^(?:худел[а]?|похудел[а]?) без видимых причин$/)&&
+    !/\d+\s*кг|за последн|в последнее время/.test(norm(it.text)))
+  return clarify('stable-weight-history','В пояснении сообщается о стабильном весе','Уточнить, когда и на сколько снижалась масса тела, если сейчас вес стабилен');
+ if(it.id==='hemoptysis'&&units.every(function(u){
+  var local=localReply(u)||norm(u.t.join(' · '));
+  if(/(?:также|бывает и|отдельно|помимо)|(?:независимо|вне|без)\s+(?:носов|кровотечен)/.test(local))return false;
+  if(/после\s+(?:кровотеч[а-я]*\s+из носа|носов[а-я]*\s+кровотечени)/.test(local))return true;
+  // Короткая отсылка допустима только при наличии полного пояснения в другой
+  // строке про кровь в мокроте и отсутствии другого указанного источника.
+  if(!/·\s*после\s+кровотечения[.! ]*$/.test(local.trim()))return false;
+  return env.all.some(function(other){return other.id==='hemoptysis'&&!other.family&&
+   (other.units||[]).some(function(v){return /после\s+кровотеч[а-я]*\s+из носа/.test(localReply(v));});});
+ }))
+  return clarify('blood-after-epistaxis','Сообщается о крови в мокроте после носового кровотечения. Источник крови требует уточнения','Уточнить, бывают ли прожилки крови в мокроте независимо от кровотечения из носа');
+ if(['allergy','skin_irrit','dxn108'].indexOf(it.id)>=0&&it.block==='allergy'){
+  var resolved=/(?:уже|сейчас|теперь|больше)\s+нету?\s+(?:никакой\s+)?аллергическ[а-я]*\s+реакци/;
+  var foodOnly=/ранее были аллергические реакции|пищев[а-я]* аллерги[а-я]* был[аи]|высыпания провоцируются приемом пищи|уже нету? (?:никакой )?аллергическ/;
+  var sameReaction=env.all.some(function(other){
+   return other.block===it.block&&!other.family&&other.id==='skin_irrit'&&
+    (other.units||[]).some(function(u){var t=norm(u.t.join(' '));return /высыпания провоцируются приемом пищи/.test(t)&&resolved.test(t);});
+  });
+  if(sameReaction&&everyAnswer(foodOnly)&&!/пыльц|лекарств|животн|сейчас\s+есть|по-прежнему/.test(norm(it.text)))
+   return clarify('resolved-food-reaction','Реакция на пищу отмечалась раньше, сейчас её отрицают','Уточнить, когда была последняя реакция на пищу и были ли другие провоцирующие факторы');
+ }
+ return null;
+}
 function prepare(text,KB,prepared,Core){
  var kbIndex=copies.indexOf(KB);if(kbIndex>=0)KB.NOSO=Object.assign({},baseNosologies[kbIndex]);
  var all=[].concat.apply([],prepared.blocks.map(function(b){return b.items;}));applyQuestionnaireNegations(all,KB);var env={text:text,KB:KB,all:all,diagnosisCache:Object.create(null),diagnosisSpecs:KB.SPECS.filter(function(s){return s.dx||s.noso;}),readContext:Core&&Core.readContext,correctEvidenceText:function(value){var corrected=Core&&Core.fixTypos?Core.fixTypos(KB,String(value||'')):String(value||'');return KB.normalizeLay?KB.normalizeLay(corrected):corrected;},respiratory:all.some(function(it){if(it.family||['dyspnea','dysp_exp','dysp_insp','wheeze','cough'].indexOf(it.id)<0||!it.hasCx)return false;var state=Core&&Core.evidenceState?Core.evidenceState(it):null;return state?state.s1.keep&&state.s2.keep&&state.current:!/жалоб\s+нет|не\s+беспоко/.test(it.text);})};
@@ -1069,6 +1143,8 @@ function prepare(text,KB,prepared,Core){
   // для согласованных правил; учитываем только оставшиеся положительные единицы.
   var units=(it.units||[{t:it.texts||[it.text]}]).filter(function(unit){return unit.questionnaireAnswer!=='negative'&&unit.questionnaireAnswer!=='uncertain';});
   if(it.units&&it.units.length&&!units.length)return;
+  var scoped=reviewAnswerScope(it,units,env);
+  if(scoped&&!(it.notes||[]).length){it.agreed=scoped;return;}
   if(it.id==='skin_irrit'&&/зуд\s+(?:в\s+)?глаз|слезотечени|чешутся\s+глаза/i.test(it.text)&&units.every(function(u){
     var v=norm(u.t.join(' ')).replace(/без\s+сыпи,?\s+зуда\s+и\s+отеков/g,'');
     return (!/зуд|кож|высыпан|дерматит|сыпь|чеш|раздражени/.test(v)||/зуд\s+(?:в\s+)?глаз|слезотечени|чешутся\s+глаза/.test(v))&&!/(?:кож|высыпан|крапивниц|дерматит|сыпь(?![а-яё])|зуд\s+(?!в\s+глаз|глаз|и\s+отек))/i.test(v);

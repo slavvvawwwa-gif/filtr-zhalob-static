@@ -176,6 +176,7 @@
     if(item.id==='gi_blood'&&/(?:ч[её]рн[а-яё]*\s+стул|мелен[а-яё]*)/i.test(text)&&!/(?:кров|кровя|прожилк|бордов)/i.test(text)){unit.contextExclusions=unit.contextExclusions||[];if(unit.contextExclusions.indexOf('hemat')<0)unit.contextExclusions.push('hemat');unit.contextRelations=(unit.contextRelations||[]).concat({type:'specialty-scope',direction:'gastro',reason:'Цвет стула без отдельного сообщения о крови относится к гастроэнтерологии',ruleId:'black-stool-gi-only',quote:text});}
     if(['vomit','nausea'].indexOf(item.id)>=0){
      if(/(?:на\s+фоне|во\s+время|при)\s+головн[а-яё]*\s+бол/i.test(text)){excludes=excludes.concat(['gastro','urol']);(unit.contextDetails||(unit.contextDetails=[])).push({text:text,direction:'neuro',concept:'headache'});}
+     else if(/(?:связан[а-яё]*\s+с\s+при[её]мом\s+пищ|на\s+(?:высоте|пике)\s+боли\s+в\s+животе|повышени[а-яё]*\s+температуры\s+тела,\s*тошнот[а-яё]*,\s*рвот[а-яё]*,\s*общую\s+слабость)/i.test(text)&&!/головн[а-яё]*\s+бол|мигрен/i.test(text))excludes.push('neuro');
      else if(/после\s+завтрак|после\s+(?:при[её]ма\s+)?пищ|непереваренн[а-яё]*\s+пищ|рвота\s+приносит\s+облегчени/i.test(text))excludes.push('neuro');
      // A single free-text answer can describe both abdominal vomiting and a
      // separate migraine episode. Remove only the explicitly headache-linked

@@ -212,8 +212,46 @@ function cleanUnknown(prepared,reviews,text,questionRanges){
 }
 // Снимаем только непосредственно исправленную отметку до деления её на признаки.
 // Сохраняем длину строки для привязки к исходным ответам и комментариям.
+// Отмена относится к одному выбранному пункту, а не ко всему разделу.
+// Маскируем только опровергнутую фразу. Смещения исходных ответов сохраняются.
+function scopedCorrections(text,blank){
+ var marker=/[ \t]*[·•|][ \t]*/;
+ var usuallyNo=/^(?:(?:не\s+(?:знаю|помню)|затрудняюсь\s+ответить)[, ]+)?(?:обычно\s+)?нет[.! ]*$/i;
+ var attackNausea=/^(?:беспокоит\s+)?тошнота\s*\/\s*рвота\s+(?:во время|при)\s+головной боли$/i;
+ var duration=/^длительность головной боли (?:может достигать\s+)?(?:свыше|более|дольше)\s*3[- ]?[хx]?\s*час[а-яё]*$/i;
+ var dental=/^отсутствуют\s+8\s+(?:и|или)\s+более\s+коренных зубов\s*[·•|]\s*(?:только|всего)\s+([1-7](?:\s*(?:или|[-–])\s*[1-7])?)(?=\s*(?:из них|зуб|коренн|[.,]|$))/i;
+ return text.replace(/[^\r\n]+/g,function(line){
+  var parts=line.split(marker);
+  if(parts.length<2)return line;
+  // Уточнение о числе зубов сохранится в том же сегменте.
+  if(dental.test(line))return line.replace(dental,function(m,count){
+   var corrected='Отсутствуют зубы ('+count+')';
+   return corrected+blank(m.slice(corrected.length));
+  });
+  var edits=[],at=0;
+  parts.forEach(function(part,i){
+   var start=line.indexOf(part,at);at=start+part.length;
+   var reply=(parts[i+1]||'').trim(),option=part.trim();
+   if((attackNausea.test(option)&&usuallyNo.test(reply)) ||
+      (duration.test(option)&&/^нет(?:[.! ]*$|,\s*но\s+[^·]{0,42}напряжени)/i.test(reply))){
+    var replyAt=line.indexOf(parts[i+1],at);
+    if(duration.test(option)){
+     var end=/напряжени/i.test(reply)?replyAt+parts[i+1].search(/но\s+/i):replyAt+parts[i+1].length;
+     var durationText='Головная боль до трёх часов';
+     edits.push([start,end,durationText+(end<replyAt+parts[i+1].length?',':'')]);
+    }else edits.push([start,replyAt+parts[i+1].length]);
+   }
+  });
+  edits.reverse().forEach(function(e){
+   var label=e[2]||'';
+   line=line.slice(0,e[0])+label+blank(line.slice(e[0]+label.length,e[1]))+line.slice(e[1]);
+  });
+  return line;
+ });
+}
 function correctedAnswers(text){
  function blank(value){return value.replace(/[^\r\n]/g,' ');}
+ text=scopedCorrections(text,blank);
  var mistake=/^(?:я\s+)?(?:перепутал[аи]?|(?:отметил[аи]?|выбрал[аи]?|поставил[аи]?\s+галочку)\s+(?:по\s+ошибке|ошибочно|не\s+туда|случайно)|(?:ошибочно|неправильно|по\s+ошибке)\s+(?:выбрал[аи]?|отметил[аи]?))(?=$|[\s,–—-])/i;
  var relative=/^(?:уточняю,?\s+)?это\s+был[аои]?\s+у\s+(?:брата|сестры|мамы|папы|отца|матери|сына|дочери),?\s+(?:я\s+)?(?:отметил[аи]?|выбрал[аи]?)\s+по\s+ошибке\s*$/i;
  return text.replace(/[^.:;!?\n]+/g,function(segment,start){
